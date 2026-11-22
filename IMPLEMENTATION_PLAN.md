@@ -1,124 +1,33 @@
-# خطة التنفيذ المفصلة والمراحل — Implementation Plan & Milestones
+# خطة التنفيذ المراجعة والمعتمدة — Revised Implementation Roadmap (Phase 0.6)
 
-## 1. الترتيب الزمني لمراحل التنفيذ (Execution Roadmap)
+## 1. الترتيب الزمني لمراحل المشروع (Phased Roadmap)
 
 ```text
-PHASE 0: Market Research & Competitor Analysis [مكتمل الآن بنجاح]
-  ⬇️
-PHASE 1: Product Strategy & Country Architecture
-  ⬇️
-PHASE 2: Data Infrastructure & Gold Engine (APIs & Formulas)
-  ⬇️
-PHASE 3: UI/UX System & Design Tokens (RTL Mobile First)
-  ⬇️
-PHASE 4: Financial Calculators (Gold & Zakat)
-  ⬇️
-PHASE 5: Historical Data & Interactive Charts
-  ⬇️
-PHASE 6: Technical SEO & Programmatic Pages
-  ⬇️
-PHASE 7: Full Stack Integration (Database, Redis, Next.js)
-  ⬇️
-PHASE 8: Trust, E-E-A-T & Monetization Setup
-  ⬇️
-PHASE 9: Quality Assurance & Formula Testing Suite
-  ⬇️
-PHASE 10: Production Deployment & Monitoring
+[X] PHASE 0: Market Research & Competitor Analysis (مكتمل)
+[X] PHASE 0.5: Research Validation & Formula Testing (مكتمل)
+[X] PHASE 0.6: Final Technical, Legal & Data Quality Audit (مكتمل الآن)
+  ⬇️ [بانتظار موافقة المستخدم الصريحة للاعتماد]
+[ ] PHASE 1: Product Strategy & Country Architecture (Next.js Setup & Configs)
+[ ] PHASE 2: Data Infrastructure & Pricing Engine (API Integration & Memory Cache)
+[ ] PHASE 3: UI/UX System & Design Tokens (RTL Mobile First)
+[ ] PHASE 4: Financial Calculators Suite (Gold & Zakat Calculators)
+[ ] PHASE 5: Historical Data & Verified Charts Archive
+[ ] PHASE 6: Technical SEO & Programmatic Pages
+[ ] PHASE 7: Database & Persistence Integration (Prisma & PostgreSQL)
+[ ] PHASE 8: Trust, E-E-A-T & Monetization Foundation
+[ ] PHASE 9: Quality Assurance & Cross-device Testing
+[ ] PHASE 10: Production Deployment & Monitoring
 ```
 
 ---
 
-## 2. تفاصيل المراحل ومخرجات كل مرحلة (Phased Deliverables & Acceptance Criteria)
+## 2. تفاصيل متطلبات الإصدار الأولي للسوق السعودي (Initial MVP Deliverables)
 
-### المرحلة 0: أبحاث السوق وتحليل المنافسين (PHASE 0 - Completed)
-- **المخرجات:** تقرير فحص المنافسين التسعة، خريطة الكلمات المفتاحية ونية البحث، دراسة الأسواق الإقليمية، وتوصية بلد الإطلاق (السعودية).
-- **معيار النجاح:** اكتمال التوثيق المرجعي وعدم وجود بيانات غير مؤكدة أو أرقام مختلقة.
-
----
-
-### المرحلة 1: هيكل المنتج والدول (PHASE 1 - Architecture & Country Strategy)
-- **المهام:**
-  1. إنشاء هيكل مسارات Next.js متوافق مع نظام الدول (`/sa/`, `/ae/`, إلخ).
-  2. ضبط إعدادات العملة والضرائب لكل دولة في ملف إعدادات موحد (`countries.config.ts`).
-  3. اعتماد قائمة العيارات والصفحات الرئيسية (24k, 22k, 21k, 18k, 14k, ounce, bullion, calculators).
-- **معيار القبول:** القدرة على إضافة دولة جديدة عبر سطر إعدادات واحد دون لمس منطق الواجهة.
-
----
-
-### المرحلة 2: محرك البيانات والتسعير (PHASE 2 - Data Engine & API Pipeline)
-- **المهام:**
-  1. كتابة محرك المعادلات الحسابية الرياضي في TypeScript مع اختبارات تغطية كاملة.
-  2. بناء عميل API للمزود الأساسي (GoldAPI) والاحتياطي (Metals-API) مع خوارزمية التراجع التلقائي (Exponential Backoff).
-  3. بناء طبقة فحص الشذوذ السعري (Anomaly Detection).
-  4. بناء نظام التخزين المؤقت (Cache Manager) مع وسم حالة البيانات (LIVE, CLOSED, STALE).
-- **معيار القبول:** اجتياز 100% من سيناريوهات الفشل وانقطاع الشبكة ورفض القفزات السعرية غير المنطقية.
-
----
-
-### المرحلة 3: تصميم الواجهات وتجربة المستخدم (PHASE 3 - UI/UX & Design System)
-- **المهام:**
-  1. تطبيق رموز التصميم (Tokens) بألوان Navy وGold وLight Background.
-  2. تصميم بطاقات الأسعار الحية، وجداول العيارات مع إبراز عيار 21 تلقائياً.
-  3. تصميم شريط تنقل جذاب وسريع، مع دعم كامل للـ RTL وعرض متقن على جميع شاشات الهواتف.
-- **معيار القبول:** سلاسة الحركة وسرعة التفاعل وبقاء الشاشة مستقرة دون أي اهتزاز عند التحديث.
-
----
-
-### المرحلة 4: الحاسبات والأدوات المالية (PHASE 4 - Calculators Suite)
-- **المهام:**
-  1. تطوير **حاسبة الذهب بالمصنعية والضريبة**: إدخال الوزن والعيار والمصنعية، وحساب الضريبة 15% وتفصيل سعر الجرام الإجمالي.
-  2. تطوير **حاسبة زكاة الذهب الشرعية**: التحقق من بلوغ النصاب (85g عيار 24 مكافئ) ونسبة 2.5% مع إرشادات فقهية واضحة.
-  3. تطوير أدوات التحويل: أونصة ↔ جرام، تولة ↔ جرام، وحاسبة سعر الكسر (الذهب المستعمل).
-- **معيار القبول:** تطابق نتائج الحاسبة مع الحالات الحسابية المعتمدة رسمياً في المملكة.
-
----
-
-### المرحلة 5: البيانات التاريخية والرسوم البيانية (PHASE 5 - Charts & History)
-- **المهام:**
-  1. تكامل مكتبة رسوم بيانية خفيفة تدعم الفترات: 24 ساعة، 7 أيام، 30 يوماً، سنة، وسجل كامل.
-  2. بناء أرشيف الأسعار التاريخية التفاعلي مع إمكانية استعراض الأسعار لأي يوم سابق.
-- **معيار القبول:** تحميل الرسم البياني في أقل من 200ms دون التأثير على درجة أداء الصفحة.
-
----
-
-### المرحلة 6: هندسة الـ SEO والصفحات البرمجية (PHASE 6 - Technical SEO & Metadata)
-- **المهام:**
-  1. إعداد Dynamic Metadata لكل صفحة بالعنوان والوصف المناسب والسعر الحي.
-  2. دمج Schema.org (Organization, BreadcrumbList, WebSite).
-  3. توليد خرائط الموقع XML ديناميكياً وتقسيمها حسب نوع المحتوى.
-- **معيار القبول:** اختبار جميع الصفحات عبر Google Rich Results Test والتأكد من خلوها من أي أخطاء.
-
----
-
-### المرحلة 7: تكامل النظام الكامل وقواعد البيانات (PHASE 7 - Full Stack Integration)
-- **المهام:**
-  1. ربط قاعدة بيانات PostgreSQL بواسطة Prisma.
-  2. إعداد المهام الخلفية (Cron Jobs / Background Workers) لجلب الأسعار وأرشفتها دورياً.
-  3. تفعيل عناوين الأمان والـ Rate Limiting.
-- **معيار القبول:** عمل المنصة ذاتياً بشكل متواصل لمدة 24 ساعة دون أي تدخل يدوي.
-
----
-
-### المرحلة 8: صفحات الموثوقية وبناء الدخل (PHASE 8 - E-E-A-T & Monetization)
-- **المهام:**
-  1. إعداد صفحات من نحن، مصادر الأسعار، منهجية الحساب، سياسة الخصوصية، وإخلاء المسؤولية.
-  2. حجز أماكن الإعلانات (Ad Slots) النظيفة التي لا تعيق القراءة ولا تضر بـ Core Web Vitals.
-- **معيار القبول:** استيفاء كامل إرشادات Google Search Central لجودة المواقع المالية (YMYL).
-
----
-
-### المرحلة 9: ضمان الجودة والاختبارات الشاملة (PHASE 9 - Testing & QA)
-- **المهام:**
-  1. تشغيل اختبارات Unit و Integration عبر Vitest / Jest.
-  2. تدقيق Lighthouse والتأكد من تحقيق 95+ في الأداء على الهاتف المحمول.
-  3. مراجعة التجاوب على مختلف أحجام الشاشات ومتصفحات iOS وAndroid.
-- **معيار القبول:** انعدام الأخطاء البرمجية واجتياز كافة الاختبارات بنسبة 100%.
-
----
-
-### المرحلة 10: الإطلاق النهائي والتشغيل (PHASE 10 - Production Launch)
-- **المهام:**
-  1. النشر على بيئة إنتاج آمنة (Production Vercel / Cloudflare).
-  2. مراقبة الأداء عبر Sentry وتسجيل أخطاء الـ API.
-  3. تقديم خريطة الموقع إلى Google Search Console.
-- **معيار القبول:** إطلاق المنصة بنجاح واستقرار ومراقبة الزيارات والأسعار اللحظية.
+| المرحلة | التركيز الفني المعتمد | شروط القبول الصارمة |
+|---|---|---|
+| **PHASE 1 (الهيكل البرمجي)** | تهيئة مشروع Next.js 15 App Router مع TypeScript و Tailwind CSS ودعم RTL كامل، وبناء ملف إعدادات الدول `countries.config.ts`. | دعم إضافة دولة جديدة بملف إعدادات دون المساس بالواجهة، خلو الكود من أي حزم زائدة. |
+| **PHASE 2 (محرك البيانات)** | دمج محرك الحسابات الرياضي في `src/lib/engine` مع In-Memory LRU Cache، وعميل استدعاء GoldAPI مع حماية مفاتيح البيئة. | عدم تسريب أي مفاتيح للـ Frontend، وفلترة أي سجل يحمل `isSimulated=true` في بيئة الإنتاج. |
+| **PHASE 3 (واجهة المستخدم)** | بناء الصفحة الرئيسية لـ `/sa/` بتصميم مالي أنيق (Navy & Gold)، وبطاقات العيارات (24, 22, 21, 18)، وشارة حالة البيانات (مباشر / مغلق). | درجة أداء Lighthouse $\ge 95$ على الهاتف المحمول، و صفر اهتزاز في الصفحة (CLS = 0). |
+| **PHASE 4 (الحاسبات)** | حاسبة الذهب الذكية بالمصنعية والضريبة 15% وحاسبة زكاة الذهب الشرعية بالنصاب الدقيق 85 جرام عيار 24. | تطابق كامل مع حالات الاختبار البرمجية في `tests/verify_pricing_engine.js`. |
+| **PHASE 5 (الرسوم والبيانات)** | رسم بياني تفاعلي خفيف وسريع يعتمد فقط على البيانات التاريخية المرخصة والمخزنة فعلياً. | تحميل الرسم البياني في أقل من 200ms دون تأخير تحميل الصفحة. |
+| **PHASE 6 (الـ SEO التقني)** | Metadata ديناميكية، OpenGraph، وSchemas معتمدة (Organization, BreadcrumbList, WebSite). | اجتياز أداة Google Rich Results Test بنسبة 100%. |
