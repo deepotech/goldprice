@@ -5,7 +5,8 @@
  */
 
 import { COUNTRIES, SupportedCountryCode } from '@/config/countries.config';
-import { defaultCache } from '@/lib/cache/in-memory-cache';
+import { ISharedCacheAdapter } from '@/lib/cache/types';
+import { getCacheAdapter } from '@/lib/cache/cache-factory';
 import { GoldAPIProvider } from '@/providers/gold-api.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
 import { IGoldPriceProvider, ProviderFetchResult } from '@/providers/types';
@@ -14,13 +15,24 @@ import { defaultAnomalyDetector, AnomalyReport } from '@/domain/anomaly/anomaly-
 import { deriveDataFreshnessStatus } from '@/domain/status/data-status-manager';
 import { calculateSaudiGoldPrices } from './engine';
 import { PricingEngineOutput, DataFreshnessStatus } from './types';
-import { defaultPriceHistoryRepository } from '@/domain/history/price-history-repository';
+import { IPriceHistoryRepository } from '@/domain/history/types';
+import { getPriceHistoryRepository } from '@/domain/history/history-repository-factory';
+import { IAnomalyAuditRepository } from '@/domain/anomaly/types';
+import { getAnomalyAuditRepository } from '@/domain/anomaly/anomaly-repository-factory';
+import { IProviderHealthRepository } from '@/domain/monitoring/types';
+import { getProviderHealthRepository } from '@/domain/monitoring/provider-health-factory';
+import { DataEnvironment } from '@/domain/environment/types';
+import {
+  buildIsolatedCacheKey,
+  resolveCurrentEnvironment,
+} from '@/domain/environment/environment-guard';
 import { SIMULATED_SPOT_FIXTURE_USD, SIMULATED_SAR_EXCHANGE_FIXTURE } from './fixtures';
 
 export interface GetPricesOptions {
   countryCode?: SupportedCountryCode;
   forceSimulation?: boolean;
   bypassCache?: boolean;
+  environment?: DataEnvironment;
 }
 
 export interface PricingServiceResult {
@@ -35,14 +47,26 @@ export interface PricingServiceResult {
 export class PricingService {
   private primaryProvider: IGoldPriceProvider;
   private backupProvider: IGoldPriceProvider;
+  private cache: ISharedCacheAdapter;
+  private historyRepo: IPriceHistoryRepository;
+  private anomalyRepo: IAnomalyAuditRepository;
+  private healthRepo: IProviderHealthRepository;
   private lastKnownValidTick?: LastKnownValidTick;
 
   constructor(options?: {
     primaryProvider?: IGoldPriceProvider;
     backupProvider?: IGoldPriceProvider;
+    cacheAdapter?: ISharedCacheAdapter;
+    historyRepository?: IPriceHistoryRepository;
+    anomalyRepository?: IAnomalyAuditRepository;
+    providerHealthRepository?: IProviderHealthRepository;
   }) {
     this.primaryProvider = options?.primaryProvider ?? new GoldAPIProvider();
     this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
+    this.cache = options?.cacheAdapter ?? getCacheAdapter();
+    this.historyRepo = options?.historyRepository ?? getPriceHistoryRepository();
+    this.anomalyRepo = options?.anomalyRepository ?? getAnomalyAuditRepository();
+    this.healthRepo = options?.providerHealthRepository ?? getProviderHealthRepository();
   }
 
   /**
@@ -52,6 +76,8 @@ export class PricingService {
     const countryCode = options?.countryCode ?? 'SA';
     const country = COUNTRIES[countryCode] ?? COUNTRIES.SA;
     const isSimulated = options?.forceSimulation ?? false;
+    const environment: DataEnvironment =
+      options?.environment ?? (isSimulated ? 'SIMULATED' : resolveCurrentEnvironment());
 
     // 1. Simulation Path (Local Dev / Testing)
     if (isSimulated) {
@@ -76,10 +102,10 @@ export class PricingService {
       };
     }
 
-    // 2. Check Cache
-    const cacheKey = `gold:prices:${countryCode.toLowerCase()}`;
+    // 2. Check Cache with Environment Isolation
+    const cacheKey = buildIsolatedCacheKey(environment, `gold:prices:${countryCode.toLowerCase()}`);
     if (!options?.bypassCache) {
-      const cached = await defaultCache.get<PricingEngineOutput>(cacheKey);
+      const cached = await this.cache.get<PricingEngineOutput>(cacheKey);
       if (cached) {
         return {
           prices: cached,
@@ -117,9 +143,30 @@ export class PricingService {
       isFallback = true;
     }
 
+    // Record Provider Health Observation
+    if (fetchResult.providerName !== 'NONE') {
+      try {
+        await this.healthRepo.recordHealth({
+          provider: fetchResult.providerName,
+          status: fetchResult.success ? 'READY' : 'DEGRADED',
+          isConfigured: true,
+          isAvailable: fetchResult.success,
+          lastSuccessfulRequestAt: fetchResult.success ? fetchResult.retrievalTimestamp : undefined,
+          lastFailedRequestAt: !fetchResult.success ? fetchResult.retrievalTimestamp : undefined,
+          consecutiveFailures: fetchResult.success ? 0 : 1,
+          lastErrorCode: fetchResult.errorCode,
+          lastLatencyMs: fetchResult.latencyMs,
+          environment,
+          checkedAt: new Date().toISOString(),
+        });
+      } catch {
+        // Health recording failure should not block pricing delivery
+      }
+    }
+
     // 4. Handle Outage / Failure: Fallback to Last Known Valid Price if available
     if (!fetchResult.success || !fetchResult.spotPriceUSD) {
-      const staleCache = await defaultCache.getStale<PricingEngineOutput>(cacheKey);
+      const staleCache = await this.cache.getStale<PricingEngineOutput>(cacheKey);
       if (staleCache) {
         const fallbackPrices: PricingEngineOutput = {
           ...staleCache.value,
@@ -168,9 +215,34 @@ export class PricingService {
       previousTimestamp: this.lastKnownValidTick?.sourceTimestamp,
     });
 
+    // Persist Anomaly Event if detected
+    if (anomalyReport.isAnomaly) {
+      try {
+        await this.anomalyRepo.saveEvent({
+          provider: fetchResult.providerName,
+          eventType: anomalyReport.status,
+          severity: anomalyReport.action === 'REJECT_SUSPICIOUS' ? 'CRITICAL' : 'WARNING',
+          action: anomalyReport.action,
+          originalPriceUSD: anomalyReport.candidatePriceUSD,
+          referencePriceUSD: anomalyReport.previousPriceUSD,
+          secondaryPriceUSD: anomalyReport.secondaryPriceUSD,
+          changePercent: anomalyReport.changePercent,
+          secondaryDiffPercent: anomalyReport.secondaryDiffPercent,
+          sourceTimestamp: anomalyReport.candidateTimestamp,
+          verificationStatus: anomalyReport.status,
+          reasonAr: anomalyReport.reasonAr,
+          environment,
+          isSimulated: false,
+          metadata: anomalyReport.rawPayload as Record<string, unknown> | undefined,
+        });
+      } catch {
+        // Anomaly audit failure handled explicitly
+      }
+    }
+
     if (anomalyReport.action === 'REJECT_SUSPICIOUS') {
       // Reject corrupted tick and engage fallback
-      const staleCache = await defaultCache.getStale<PricingEngineOutput>(cacheKey);
+      const staleCache = await this.cache.getStale<PricingEngineOutput>(cacheKey);
       if (staleCache) {
         return {
           prices: { ...staleCache.value, dataFreshnessStatus: 'STALE' },
@@ -205,7 +277,7 @@ export class PricingService {
     });
 
     // 9. Update Cache (TTL = 60 seconds)
-    await defaultCache.set(cacheKey, calculatedPrices, 60);
+    await this.cache.set(cacheKey, calculatedPrices, 60);
 
     // 10. Update Last Known Valid Tick
     this.lastKnownValidTick = {
@@ -218,7 +290,7 @@ export class PricingService {
     // 11. Persist to History Repository
     for (const carat of [24, 22, 21, 18, 14] as const) {
       const caratData = calculatedPrices.carats[carat];
-      await defaultPriceHistoryRepository.saveRecord({
+      await this.historyRepo.saveRecord({
         countryCode,
         carat,
         pricePerGram: caratData.displayPricePerGram,
@@ -229,6 +301,7 @@ export class PricingService {
         sourceTimestamp: validation.sourceTimestampISO!,
         retrievalTimestamp: validation.retrievalTimestampISO!,
         validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
+        environment,
         isSimulated: false,
       });
     }

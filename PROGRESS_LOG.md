@@ -108,5 +108,46 @@
 - `npm run build`: ✅ Build successful — 11 routes (4 dynamic API routes)
 
 ### 3. حالة الجاهزية:
-- كافة متطلبات Phase 2 مكتملة ومُختبرة وموثقة.
-- لم يتم بدء Phase 3. في انتظار الموافقة الصريحة.
+- كافة متطلبات Phase 2 مكتملة ومُختبرة وموثقة ومُدققة بالكامل في Commit `60a2bd8`.
+
+---
+
+## [2026-11-22] — توثيق اكتمال المرحلة الثالثة (PHASE 3)
+
+### 1. الإنجازات المحققة في Phase 3:
+- **تكامل PostgreSQL و Prisma ORM (v6.4.1):**
+  - بناء `schema.prisma` بخمسة نماذج متوافقة مالياً: `PriceSnapshot`, `HistoricalPrice`, `ProviderHealth`, `AnomalyEvent`, `IngestionBatch`.
+  - كافة الأعمدة المالية تستخدم `Decimal` صريح (`Decimal(12, 4)` و `Decimal(14, 6)`). لا يوجد أي عمود `Float`.
+  - إنشاء ملف التهجير الأولي المعتمد `prisma/migrations/20261122000000_init_persistent_infrastructure/migration.sql`.
+  - إنشاء عميل Prisma Singleton مع عزل كامل عن حزم المتصفح عبر `server-only`.
+- **عزل صارم للبيانات التجريبية والإنتاجية (Strict Data Environment Isolation):**
+  - بناء وحدة `src/domain/environment/` مع سياسة Fail-Closed.
+  - عزل مفاتيح الكاش عبر البادئات (`production:key`, `simulated:key`).
+  - عزل استعلامات قواعد البيانات والقيود الفريدة المركبة.
+- **سجل الأسعار التاريخية الدائم (Persistent Price History):**
+  - بناء `PrismaPriceHistoryRepository` مع دعم العمليات الذرية `prisma.$transaction`.
+  - منع تكرار السجلات عبر قيد فريد مركب: `(market, carat, sourceProvider, sourceTimestamp, environment, isSimulated)`.
+  - دعم التصفية المحدودة والتقسيم المرجعي `pagination` (`limit`, `offset`, `sinceTimestamp`, `untilTimestamp`).
+- **سجل تدقيق الشذوذ السعري الدائم (Persistent Anomaly Audit Log):**
+  - بناء `PrismaAnomalyAuditRepository` لحفظ أحداث الشذوذ دون استبدال أو تعديل السعر الأصلي.
+- **معمارية الكاش المشترك (Shared Cache Architecture):**
+  - بناء `RedisCacheAdapter` عبر مكتبة `ioredis` مع حماية ضد الانهيار المتزامن `single-flight`.
+  - دعم الاسترجاع الآمن للبيانات المؤقتة القديمة `getStale` عند تعطل المزودين.
+  - محول الاختيار التلقائي `cache-factory.ts` حسب `CACHE_DRIVER`.
+- **حل إشكالية التوقيت الصيفي لسوق لندن (LBMA Market Hours & DST Fix):**
+  - ترقية `data-status-manager.ts` باستخدام `Intl.DateTimeFormat` ومنطقة `Europe/London`.
+  - مراعاة إغلاق الجمعة 21:00 بتوقيت لندن (21:00 UTC شتاءً / 20:00 UTC صيفاً).
+  - فصل حالة جدول السوق عن حالة جودة البيانات (عدم إخفاء تعطل المزودين أو البيانات المتهالكة خلف إغلاق السوق).
+- **مراقبة صحة المزودين (Provider Health Monitoring):**
+  - تسجيل أزمنة الاستجابة والأعطال وحالات الرموز دون حفظ أو تسريب أي مفاتيح API.
+
+### 2. نتائج الفحص الآلي (Phase 3 Checks):
+- `npm test`: 139/139 اختباراً ناجحاً بنسبة 100% عبر 13 ملف اختبار.
+- `npm run typecheck`: خلو كامل من أي أخطاء نوعية في TypeScript.
+- `npm run lint`: خلو كامل من التحذيرات أو الأخطاء.
+- `npm run build`: بناء إنتاجي ناجح لـ 11 مساراً و 4 نقاط نهاية API ديناميكية.
+- `npx prisma validate`: التحقق التام من مطابقة مخطط Prisma.
+
+### 3. حالة الجاهزية والحدود:
+- المرحلة الثالثة مكتملة ومحققة بالكامل.
+- لم يتم البدء في المرحلة الرابعة (Phase 4). التوقف التام بانتظار الموافقة.

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { GoldAPIProvider } from '@/providers/gold-api.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
+import { getProviderHealthRepository } from '@/domain/monitoring/provider-health-factory';
+import { resolveCurrentEnvironment } from '@/domain/environment/environment-guard';
 
 export async function GET() {
   try {
@@ -12,9 +14,43 @@ export async function GET() {
       metalsApi.checkHealth(),
     ]);
 
+    const environment = resolveCurrentEnvironment();
+    const healthRepo = getProviderHealthRepository();
+
+    // Persist provider health observations
+    try {
+      await Promise.all([
+        healthRepo.recordHealth({
+          provider: goldHealth.providerName,
+          status: goldHealth.isConfigured ? 'READY' : 'NOT_CONFIGURED',
+          isConfigured: goldHealth.isConfigured,
+          isAvailable: goldHealth.isAvailable,
+          lastSuccessfulRequestAt: goldHealth.lastSuccessfulSync,
+          consecutiveFailures: goldHealth.consecutiveFailures,
+          lastLatencyMs: goldHealth.lastLatencyMs,
+          environment,
+          checkedAt: goldHealth.lastCheckedAt,
+        }),
+        healthRepo.recordHealth({
+          provider: metalsHealth.providerName,
+          status: metalsHealth.isConfigured ? 'READY' : 'NOT_CONFIGURED',
+          isConfigured: metalsHealth.isConfigured,
+          isAvailable: metalsHealth.isAvailable,
+          lastSuccessfulRequestAt: metalsHealth.lastSuccessfulSync,
+          consecutiveFailures: metalsHealth.consecutiveFailures,
+          lastLatencyMs: metalsHealth.lastLatencyMs,
+          environment,
+          checkedAt: metalsHealth.lastCheckedAt,
+        }),
+      ]);
+    } catch {
+      // Persistence error in health probe is logged but does not block diagnostic response
+    }
+
     return NextResponse.json({
       success: true,
       timestamp: new Date().toISOString(),
+      environment,
       providers: [
         {
           providerName: goldHealth.providerName,

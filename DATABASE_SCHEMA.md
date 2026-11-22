@@ -1,211 +1,147 @@
-# مخطط قاعدة البيانات المحدث والمطابق للتدقيق — Database Schema (Audited & Validated)
+# Database Schema Specification — Gold Price Platform (Phase 3)
 
-## 1. التوجه المعماري (Architectural Overview)
-- **محرك قاعدة البيانات:** PostgreSQL 16+
-- **طبقة التعامل مع البيانات (ORM):** Prisma ORM
-- **المعايير المعتمدة في النسخة المحدثة (Phase 0.5):**
-  1. **عزل صارم للبيانات التجريبية:** إضافة حقل `isSimulated` و `environment` لمنع اختلاط أي بيانات تطوير مع أسعار الإنتاج الحقيقية.
-  2. **قدرة كاملة على إعادة بناء التاريخ المالي (Full Historical Auditability):** كل سعر تاريخي يسجل أصل الأونصة بالدولار وسعر الصرف اللحظي والمصدر وحالة السوق.
-  3. **مراقبة صحة المزودين (API Health & Freshness Tracking):** رصد مستمر لحالة الـ APIs وأزمنة الاستجابة وتاريخ آخر مزامنة ناجحة.
+**Schema File:** `prisma/schema.prisma`  
+**Migration Path:** `prisma/migrations/20261122000000_init_persistent_infrastructure/migration.sql`  
+**Engine:** PostgreSQL 16+
 
 ---
 
-## 2. مخطط Prisma المعتمد المحدث (`schema.prisma`)
+## 1. Table Definitions
 
-```prisma
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
+### A. `price_snapshots`
+Stores aggregated validated price snapshots calculated for each market.
 
-generator client {
-  provider = "prisma-client-js"
-}
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `TEXT` | `PRIMARY KEY` | UUID v4 |
+| `market` | `VARCHAR(10)` | `NOT NULL` | Country/market code (`SA`, `AE`, `KW`, `EG`) |
+| `currency` | `VARCHAR(10)` | `NOT NULL` | Local fiat currency (`SAR`, `AED`, `KWD`, `EGP`) |
+| `spotPriceUSD` | `DECIMAL(12, 4)` | `NOT NULL` | Spot price in USD per troy ounce |
+| `usdToCurrencyRate` | `DECIMAL(14, 6)` | `NOT NULL` | Exchange rate from USD to local currency |
+| `price24K` | `DECIMAL(12, 4)` | `NOT NULL` | Calculated pure gold price per gram |
+| `price22K` | `DECIMAL(12, 4)` | `NOT NULL` | 22K gold price per gram |
+| `price21K` | `DECIMAL(12, 4)` | `NOT NULL` | 21K gold price per gram |
+| `price18K` | `DECIMAL(12, 4)` | `NOT NULL` | 18K gold price per gram |
+| `price14K` | `DECIMAL(12, 4)` | `NOT NULL` | 14K gold price per gram |
+| `priceOunceLocal` | `DECIMAL(14, 4)` | `NOT NULL` | Troy ounce spot in local currency |
+| `sourceProvider` | `VARCHAR(50)` | `NOT NULL` | Feed source (`GoldAPI.io`, `Metals-API`) |
+| `sourceTimestamp` | `TIMESTAMP(3)` | `NOT NULL` | Original feed timestamp from provider |
+| `retrievedAt` | `TIMESTAMP(3)` | `NOT NULL` | Timestamp when server retrieved the response |
+| `validatedAt` | `TIMESTAMP(3)` | `NOT NULL` | Timestamp when validation passed |
+| `dataStatus` | `VARCHAR(30)` | `NOT NULL` | `LIVE`, `DELAYED`, `STALE`, `MARKET_CLOSED`, `SIMULATED` |
+| `environment` | `VARCHAR(20)` | `NOT NULL` | `PRODUCTION`, `DEVELOPMENT`, `SIMULATED` |
+| `isSimulated` | `BOOLEAN` | `DEFAULT false` | Strict isolation flag |
+| `validationMetadata` | `JSONB` | `NULLABLE` | Validator diagnostics |
+| `createdAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Ingestion timestamp |
 
-// ----------------------------------------------------
-// 1. إعدادات الدول والعملات والضرائب
-// ----------------------------------------------------
-model Country {
-  code                  String         @id @db.VarChar(5) // "sa", "ae", "kw", "eg"
-  nameAr                String         @db.VarChar(100)  // "المملكة العربية السعودية"
-  nameEn                String         @db.VarChar(100)  // "Saudi Arabia"
-  currencyCode          String         @db.VarChar(5)   // "SAR"
-  currencySymbol        String         @db.VarChar(10)  // "ر.س"
-  exchangeRateToUSD     Decimal        @db.Decimal(12, 6) // 3.750000
-  isRateFixed           Boolean        @default(true)   // ثابت مقابل الدولار أم معوم
-  vatBullionPercent     Decimal        @default(0.0) @db.Decimal(5, 2) // 0% للسبائك الاستثمارية (نقاء >= 99%)
-  vatJewelleryPercent   Decimal        @default(15.0) @db.Decimal(5, 2) // 15% للمشغولات والمجوهرات
-  isActive              Boolean        @default(true)
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
+**Indexes:**
+- `INDEX [market, environment, sourceTimestamp DESC]`
+- `INDEX [environment, isSimulated, sourceTimestamp DESC]`
 
-  caratPrices           CaratPrice[]
-  bullionProducts       BullionProduct[]
-  cities                City[]
-  historicalTicks       PriceHistoryTick[]
-  exchangeRates         ExchangeRateHistory[]
+---
 
-  @@map("countries")
-}
+### B. `historical_prices`
+Granular historical records for each carat and country observation.
 
-// ----------------------------------------------------
-// 2. الأسعار العالمية اللحظية (Spot Gold XAU) مع العزل التجريبي
-// ----------------------------------------------------
-model SpotPrice {
-  id                    String         @id @default(uuid())
-  symbol                String         @default("XAU") @db.VarChar(10) // "XAU"
-  priceUSD              Decimal        @db.Decimal(12, 4) // e.g. 2700.5000
-  source                String         @db.VarChar(50)  // "GoldAPI", "MetalsAPI"
-  fetchedAt             DateTime       @default(now())
-  status                String         @db.VarChar(20)  // "LIVE", "WEEKEND_CLOSED", "FALLBACK_STALE"
-  latencyMs             Int?
-  isSimulated           Boolean        @default(false)  // عزل صارم: true فقط أثناء الاختبارات والتطوير
-  environment           String         @default("PRODUCTION") @db.VarChar(20) // "PRODUCTION", "STAGING", "DEVELOPMENT"
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `TEXT` | `PRIMARY KEY` | UUID v4 |
+| `market` | `VARCHAR(10)` | `NOT NULL` | Market code (`SA`) |
+| `carat` | `INTEGER` | `NOT NULL` | Carat purity (`24`, `22`, `21`, `18`, `14`) |
+| `pricePerGram` | `DECIMAL(12, 4)` | `NOT NULL` | Display price per gram |
+| `currency` | `VARCHAR(10)` | `NOT NULL` | Currency code (`SAR`) |
+| `spotPriceUSD` | `DECIMAL(12, 4)` | `NOT NULL` | Underlying spot USD/oz |
+| `exchangeRateToUSD` | `DECIMAL(14, 6)` | `NOT NULL` | Peg exchange rate |
+| `sourceProvider` | `VARCHAR(50)` | `NOT NULL` | Feed identifier |
+| `sourceTimestamp` | `TIMESTAMP(3)` | `NOT NULL` | Source tick timestamp |
+| `retrievedAt` | `TIMESTAMP(3)` | `NOT NULL` | Retrieval timestamp |
+| `validationStatus` | `VARCHAR(30)` | `NOT NULL` | `VALIDATED`, `ANOMALY_FLAGGED`, `REJECTED` |
+| `environment` | `VARCHAR(20)` | `NOT NULL` | Isolation environment |
+| `isSimulated` | `BOOLEAN` | `DEFAULT false` | Simulation flag |
+| `metadata` | `JSONB` | `NULLABLE` | Audit metadata |
+| `createdAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Ingestion timestamp |
 
-  @@index([symbol, fetchedAt(sort: Desc)])
-  @@index([isSimulated, environment])
-  @@map("spot_prices")
-}
+**Unique Constraint (Deduplication):**
+- `UNIQUE [market, carat, sourceProvider, sourceTimestamp, environment, isSimulated]`  
+  *Prevents duplicate historical ingestion when the exact same observation is fetched or re-processed repeatedly.*
 
-// ----------------------------------------------------
-// 3. أحدث أسعار العيارات لكل دولة (Cached Current Rates)
-// ----------------------------------------------------
-model CaratPrice {
-  id                    String         @id @default(uuid())
-  countryCode           String         @db.VarChar(5)
-  carat                 Int            // 24, 22, 21, 18, 14
-  priceLocal            Decimal        @db.Decimal(12, 4) // السعر بالعملة المحلية
-  priceUSD              Decimal        @db.Decimal(12, 4) // السعر بالدولار
-  change24h             Decimal?       @db.Decimal(8, 4)
-  changePercent24h      Decimal?       @db.Decimal(6, 2)
-  high24h               Decimal?       @db.Decimal(12, 4)
-  low24h                Decimal?       @db.Decimal(12, 4)
-  source                String         @db.VarChar(50)
-  isSimulated           Boolean        @default(false)
-  updatedAt             DateTime       @default(now())
+**Indexes:**
+- `INDEX [market, carat, environment, sourceTimestamp DESC]`
+- `INDEX [environment, isSimulated, sourceTimestamp DESC]`
+- `INDEX [sourceTimestamp DESC]`
 
-  country               Country        @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+---
 
-  @@unique([countryCode, carat, isSimulated])
-  @@index([countryCode, carat])
-  @@map("carat_prices")
-}
+### C. `provider_health`
+Stores diagnostic health observations for upstream providers. Never stores credentials.
 
-// ----------------------------------------------------
-// 4. سجل الأسعار التاريخية مع إمكانية التدقيق الكامل
-// ----------------------------------------------------
-model PriceHistoryTick {
-  id                    BigInt         @id @default(autoincrement())
-  countryCode           String         @db.VarChar(5)
-  carat                 Int            // 24, 21, 18
-  open                  Decimal        @db.Decimal(12, 4)
-  high                  Decimal        @db.Decimal(12, 4)
-  low                   Decimal        @db.Decimal(12, 4)
-  close                 Decimal        @db.Decimal(12, 4)
-  spotUSD               Decimal        @db.Decimal(12, 4) // أصل الأونصة العالمية للتدقيق
-  exchangeRateUsed      Decimal        @db.Decimal(12, 6) // سعر الصرف المستخدم في ذلك اليوم
-  source                String         @db.VarChar(50)  // مصدر السعر
-  marketStatus          String         @default("OPEN") @db.VarChar(20) // "OPEN", "WEEKEND_CLOSED"
-  isSimulated           Boolean        @default(false)  // لمنع تلوث السجل التاريخي بالبيانات التجريبية
-  recordedAt            DateTime       @db.Date
-  timestamp             DateTime       @default(now())
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `TEXT` | `PRIMARY KEY` | UUID v4 |
+| `provider` | `VARCHAR(50)` | `NOT NULL` | Provider name |
+| `status` | `VARCHAR(30)` | `NOT NULL` | `READY`, `NOT_CONFIGURED`, `OUTAGE`, `DEGRADED` |
+| `isConfigured` | `BOOLEAN` | `DEFAULT false` | Has credentials in environment |
+| `isAvailable` | `BOOLEAN` | `DEFAULT false` | Last request succeeded |
+| `lastSuccessfulRequestAt` | `TIMESTAMP(3)` | `NULLABLE` | Timestamp of last successful fetch |
+| `lastFailedRequestAt` | `TIMESTAMP(3)` | `NULLABLE` | Timestamp of last failed fetch |
+| `consecutiveFailures` | `INTEGER` | `DEFAULT 0` | Current consecutive error count |
+| `lastErrorCode` | `VARCHAR(50)` | `NULLABLE` | Typed error classification |
+| `lastLatencyMs` | `INTEGER` | `NULLABLE` | Response round-trip time in milliseconds |
+| `environment` | `VARCHAR(20)` | `NOT NULL` | Isolation environment |
+| `checkedAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Timestamp of health check |
+| `createdAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Record creation timestamp |
+| `updatedAt` | `TIMESTAMP(3)` | `NOT NULL` | Record modification timestamp |
 
-  country               Country        @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+**Unique Constraint:**
+- `UNIQUE [provider, environment]`
 
-  @@unique([countryCode, carat, recordedAt, isSimulated])
-  @@index([countryCode, carat, recordedAt(sort: Desc)])
-  @@map("price_history_ticks")
-}
+---
 
-// ----------------------------------------------------
-// 5. سجل أسعار الصرف التاريخي (Exchange Rate History)
-// ----------------------------------------------------
-model ExchangeRateHistory {
-  id                    String         @id @default(uuid())
-  countryCode           String         @db.VarChar(5)
-  rateToUSD             Decimal        @db.Decimal(12, 6) // 3.750000
-  source                String         @db.VarChar(50)  // "SAMA", "OpenExchangeRates"
-  recordedAt            DateTime       @default(now())
+### D. `anomaly_events`
+Persists anomaly detection evaluations without mutating or replacing original candidate values.
 
-  country               Country        @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `TEXT` | `PRIMARY KEY` | UUID v4 |
+| `provider` | `VARCHAR(50)` | `NOT NULL` | Provider name |
+| `eventType` | `VARCHAR(40)` | `NOT NULL` | Detection status enum |
+| `severity` | `VARCHAR(20)` | `NOT NULL` | `INFO`, `WARNING`, `CRITICAL` |
+| `action` | `VARCHAR(30)` | `NOT NULL` | `ACCEPT`, `ACCEPT_VERIFIED`, `FLAG_FOR_VERIFICATION`, `REJECT_SUSPICIOUS` |
+| `originalPriceUSD` | `DECIMAL(12, 4)` | `NOT NULL` | Candidate spot price (unmutated) |
+| `referencePriceUSD` | `DECIMAL(12, 4)` | `NULLABLE` | Baseline prior spot price |
+| `secondaryPriceUSD` | `DECIMAL(12, 4)` | `NULLABLE` | Secondary independent provider price |
+| `changePercent` | `DECIMAL(8, 4)` | `NOT NULL` | Calculated jump percentage |
+| `secondaryDiffPercent` | `DECIMAL(8, 4)` | `NULLABLE` | Discrepancy with secondary |
+| `sourceTimestamp` | `TIMESTAMP(3)` | `NOT NULL` | Source observation timestamp |
+| `detectedAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Evaluation timestamp |
+| `verificationStatus` | `VARCHAR(40)` | `NOT NULL` | Outcome classification |
+| `reasonAr` | `TEXT` | `NOT NULL` | Human-readable explanation in Arabic |
+| `environment` | `VARCHAR(20)` | `NOT NULL` | Isolation environment |
+| `isSimulated` | `BOOLEAN` | `DEFAULT false` | Simulation flag |
+| `metadata` | `JSONB` | `NULLABLE` | Raw provider response payload |
+| `createdAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Record creation timestamp |
 
-  @@index([countryCode, recordedAt(sort: Desc)])
-  @@map("exchange_rate_history")
-}
+**Indexes:**
+- `INDEX [provider, environment, detectedAt DESC]`
+- `INDEX [verificationStatus, environment]`
+- `INDEX [severity, detectedAt DESC]`
 
-// ----------------------------------------------------
-// 6. كتالوج السبائك والمسكوكات الرسمية (Bullion & Coins)
-// ----------------------------------------------------
-model BullionProduct {
-  id                    String         @id @default(uuid())
-  countryCode           String         @db.VarChar(5)
-  nameAr                String         @db.VarChar(150)
-  weightGrams           Decimal        @db.Decimal(10, 4)
-  carat                 Int            @default(24)
-  purityPercent         Decimal        @default(99.99) @db.Decimal(5, 2)
-  baseMakingCharge      Decimal        @db.Decimal(8, 2)
-  isExemptVat           Boolean        @default(true) // 0% VAT للسبائك نقاء >= 99%
-  popularBrands         String[]
-  displayOrder          Int            @default(0)
+---
 
-  country               Country        @relation(fields: [countryCode], references: [code], onDelete: Cascade)
+### E. `ingestion_batches`
+Tracks batch ingestion attempts, duplicate skip counts, and operational audit outcomes.
 
-  @@index([countryCode, weightGrams])
-  @@map("bullion_products")
-}
-
-// ----------------------------------------------------
-// 7. مدن وأسواق الصاغة الحقيقية (City Data)
-// ----------------------------------------------------
-model City {
-  id                    String         @id @default(uuid())
-  countryCode           String         @db.VarChar(5)
-  slug                  String         @db.VarChar(50)
-  nameAr                String         @db.VarChar(100)
-  nameEn                String         @db.VarChar(100)
-  popularSouqs          Json
-  averageMakingCharge21 Decimal        @db.Decimal(8, 2)
-  guideContentAr        String         @db.Text
-  isActive              Boolean        @default(true)
-
-  country               Country        @relation(fields: [countryCode], references: [code], onDelete: Cascade)
-
-  @@unique([countryCode, slug])
-  @@map("cities")
-}
-
-// ----------------------------------------------------
-// 8. سجل صحة مزودي البيانات (API Health & Freshness Log)
-// ----------------------------------------------------
-model ApiHealthLog {
-  id                    String         @id @default(uuid())
-  provider              String         @db.VarChar(50) // "GoldAPI", "MetalsAPI"
-  endpoint              String         @db.VarChar(255)
-  statusCode            Int
-  latencyMs             Int
-  isSuccess             Boolean
-  lastSuccessfulSync    DateTime?
-  errorMessage          String?        @db.Text
-  checkedAt             DateTime       @default(now())
-
-  @@index([provider, checkedAt(sort: Desc)])
-  @@map("api_health_logs")
-}
-
-// ----------------------------------------------------
-// 9. سجل التحقق والشذوذ السعري (Anomaly Detection Logs)
-// ----------------------------------------------------
-model AnomalyLog {
-  id                    String         @id @default(uuid())
-  source                String         @db.VarChar(50)
-  attemptedPriceUSD     Decimal        @db.Decimal(12, 4)
-  lastKnownPriceUSD     Decimal        @db.Decimal(12, 4)
-  deviationPercent      Decimal        @db.Decimal(6, 2)
-  timeElapsedSeconds    Int
-  reason                String         @db.VarChar(255)
-  actionTaken           String         @db.VarChar(100) // "REJECTED_ALERT_SENT"
-  createdAt             DateTime       @default(now())
-
-  @@map("anomaly_logs")
-}
-```
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `TEXT` | `PRIMARY KEY` | UUID v4 |
+| `batchId` | `VARCHAR(100)` | `UNIQUE` | Unique ingestion run identifier |
+| `provider` | `VARCHAR(50)` | `NOT NULL` | Feed source |
+| `market` | `VARCHAR(10)` | `NOT NULL` | Market code |
+| `sourceTimestamp` | `TIMESTAMP(3)` | `NULLABLE` | Source timestamp |
+| `retrievedAt` | `TIMESTAMP(3)` | `NOT NULL` | Retrieval timestamp |
+| `environment` | `VARCHAR(20)` | `NOT NULL` | Isolation environment |
+| `isSimulated` | `BOOLEAN` | `DEFAULT false` | Simulation flag |
+| `status` | `VARCHAR(30)` | `NOT NULL` | `SUCCESS`, `VALIDATION_FAILED`, `ANOMALY_REJECTED`, `DUPLICATE_SKIPPED` |
+| `recordCount` | `INTEGER` | `DEFAULT 0` | Ingested records count |
+| `errorMessage` | `TEXT` | `NULLABLE` | Failure description if failed |
+| `createdAt` | `TIMESTAMP(3)` | `DEFAULT now()` | Batch timestamp |

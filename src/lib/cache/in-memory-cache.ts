@@ -8,13 +8,14 @@
  */
 
 import {
-  ICacheAdapter,
+  ISharedCacheAdapter,
   CacheEntry,
   CacheValueWithMetadata,
   CacheEntryMetadata,
 } from './types';
 
-export class InMemoryCacheAdapter implements ICacheAdapter {
+export class InMemoryCacheAdapter implements ISharedCacheAdapter {
+  readonly backendType = 'IN_MEMORY' as const;
   private store = new Map<string, CacheEntry<unknown>>();
   private inFlightRequests = new Map<string, Promise<unknown>>();
 

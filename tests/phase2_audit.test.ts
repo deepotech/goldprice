@@ -312,10 +312,12 @@ describe('AUDIT-3: Data Freshness Status — LIVE Never Auto-Assigned', () => {
     // Winter: our check correctly identifies 21:00 UTC Friday as closed
     expect(isGlobalGoldMarketClosed(winterFridayClose)).toBe(true);
 
-    // Summer: 20:00 UTC is NOT flagged closed by our system (limitation — LBMA is actually closing)
-    // This test DOCUMENTS the gap — it does not claim our code is wrong for winter usage
-    expect(isGlobalGoldMarketClosed(summerFridayClose)).toBe(false);
-    // => Known limitation: MARKET_CLOSED schedule needs DST awareness for summer accuracy
+    // Summer: 20:00 UTC = 21:00 BST. In Phase 3 with Europe/London Intl support,
+    // Friday 20:00 UTC is now accurately identified as market closed!
+    expect(isGlobalGoldMarketClosed(summerFridayClose)).toBe(true);
+    // Friday 19:59 UTC = 20:59 BST is correctly open
+    const summerFridayOpen = new Date('2026-07-24T19:59:00.000Z');
+    expect(isGlobalGoldMarketClosed(summerFridayOpen)).toBe(false);
   });
 });
 

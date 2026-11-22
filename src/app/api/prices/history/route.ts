@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCountryByCode, SupportedCountryCode, SupportedCarat } from '@/config/countries.config';
-import { defaultPriceHistoryRepository } from '@/domain/history/price-history-repository';
+import { getPriceHistoryRepository } from '@/domain/history/history-repository-factory';
+import { DataEnvironment } from '@/domain/environment/types';
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,6 +9,9 @@ export async function GET(request: NextRequest) {
     const countryParam = (searchParams.get('country') || 'SA').toUpperCase();
     const caratParam = searchParams.get('carat');
     const limitParam = parseInt(searchParams.get('limit') || '50', 10);
+    const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
+    const sinceParam = searchParams.get('since');
+    const untilParam = searchParams.get('until');
     const simulateParam = searchParams.get('simulate') === 'true';
 
     const country = getCountryByCode(countryParam);
@@ -42,13 +46,47 @@ export async function GET(request: NextRequest) {
       parsedCarat = c as SupportedCarat;
     }
 
-    const safeLimit = Math.min(Math.max(1, isNaN(limitParam) ? 50 : limitParam), 200);
+    // Validate date range parameters if provided
+    if (sinceParam && isNaN(new Date(sinceParam).getTime())) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'INVALID_DATE_PARAMETER',
+            message: `Invalid 'since' timestamp '${sinceParam}'. Must be valid ISO-8601 string.`,
+          },
+        },
+        { status: 400 }
+      );
+    }
 
-    const records = await defaultPriceHistoryRepository.getHistory({
+    if (untilParam && isNaN(new Date(untilParam).getTime())) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'INVALID_DATE_PARAMETER',
+            message: `Invalid 'until' timestamp '${untilParam}'. Must be valid ISO-8601 string.`,
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    const safeLimit = Math.min(Math.max(1, isNaN(limitParam) ? 50 : limitParam), 200);
+    const safeOffset = Math.max(0, isNaN(offsetParam) ? 0 : offsetParam);
+    const environment: DataEnvironment = simulateParam ? 'SIMULATED' : 'PRODUCTION';
+
+    const repo = getPriceHistoryRepository();
+    const records = await repo.getHistory({
       countryCode: country.code as SupportedCountryCode,
       carat: parsedCarat,
       limit: safeLimit,
+      offset: safeOffset,
+      sinceTimestamp: sinceParam ?? undefined,
+      untilTimestamp: untilParam ?? undefined,
       includeSimulated: simulateParam,
+      environment,
     });
 
     return NextResponse.json({
@@ -56,6 +94,11 @@ export async function GET(request: NextRequest) {
       data: {
         records,
         count: records.length,
+        pagination: {
+          limit: safeLimit,
+          offset: safeOffset,
+        },
+        environment,
         isSimulatedDataSet: simulateParam,
       },
     });

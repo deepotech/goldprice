@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCountryByCode } from '@/config/countries.config';
-import { isGlobalGoldMarketClosed } from '@/domain/status/data-status-manager';
+import {
+  isGlobalGoldMarketClosed,
+  evaluateMarketAndDataStatus,
+  getLondonMarketTime,
+} from '@/domain/status/data-status-manager';
 import { defaultPricingService } from '@/domain/pricing/pricing-service';
 
 export async function GET(request: NextRequest) {
@@ -24,12 +28,27 @@ export async function GET(request: NextRequest) {
 
     const lastTick = defaultPricingService.getLastKnownValidTick();
     const marketClosed = isGlobalGoldMarketClosed();
+    const londonTime = getLondonMarketTime();
+
+    const detailedStatus = evaluateMarketAndDataStatus({
+      isSimulated: false,
+      hasProviderError: false,
+      hasValidData: Boolean(lastTick),
+      sourceTimestamp: lastTick?.sourceTimestamp,
+    });
 
     return NextResponse.json({
       success: true,
       data: {
         country: country.code,
         isGlobalMarketClosed: marketClosed,
+        marketSchedule: {
+          isOpen: !marketClosed,
+          isBST: londonTime.isBST,
+          londonTime: `${londonTime.hour.toString().padStart(2, '0')}:${londonTime.minute.toString().padStart(2, '0')} ${londonTime.timeZoneString}`,
+          scheduleRule: 'Friday 21:00 London close to Sunday 22:00 London open',
+        },
+        dataQualityState: detailedStatus.dataQualityState,
         lastKnownObservation: lastTick
           ? {
               spotPriceUSD: lastTick.spotPriceUSD,
