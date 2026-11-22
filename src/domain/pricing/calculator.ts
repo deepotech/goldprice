@@ -1,9 +1,16 @@
 /**
- * Pure Mathematical Domain Calculations for Gold Price Platform
- * Zero React dependencies. Tested independently.
+ * Mathematical Domain Calculations for Gold Price Platform
+ * Preserved for backward compatibility while delegating core arithmetic to
+ * decimal.ts, engine.ts, and tax/vat-calculator.ts.
  */
 
 import { SupportedCarat, CountryConfig } from '@/config/countries.config';
+import {
+  TROY_OUNCE_IN_GRAMS,
+  INTERNAL_CALCULATION_PRECISION,
+  roundHalfUp,
+  validatePositiveFiniteNumber,
+} from './decimal';
 import {
   RawSpotPrice,
   ExchangeRateInfo,
@@ -13,9 +20,11 @@ import {
   TaxClassificationResult,
   FinalEstimatedRetailPrice,
   TraceablePriceState,
+  DataFreshnessStatus,
 } from './types';
+import { calculateRetailOrderPrice, evaluateVatRules } from '@/domain/tax/vat-calculator';
 
-export const TROY_OUNCE_IN_GRAMS = 31.1034768;
+export { TROY_OUNCE_IN_GRAMS };
 
 /**
  * Calculates raw 24K price per gram
@@ -25,17 +34,21 @@ export function calculatePureGoldPrice(
   exchangeRateToUSD: number,
   currencyCode: string
 ): PureGoldPrice {
-  if (spotUSD <= 0 || isNaN(spotUSD)) {
+  if (typeof spotUSD !== 'number' || spotUSD <= 0 || isNaN(spotUSD) || !Number.isFinite(spotUSD)) {
     throw new Error('INVALID_SPOT_PRICE: Spot price must be greater than zero');
   }
-  if (exchangeRateToUSD <= 0 || isNaN(exchangeRateToUSD)) {
+  if (typeof exchangeRateToUSD !== 'number' || exchangeRateToUSD <= 0 || isNaN(exchangeRateToUSD) || !Number.isFinite(exchangeRateToUSD)) {
     throw new Error('INVALID_EXCHANGE_RATE: Exchange rate must be greater than zero');
   }
 
-  const rawPrice = (spotUSD * exchangeRateToUSD) / TROY_OUNCE_IN_GRAMS;
+  const rawPrice = roundHalfUp(
+    (spotUSD * exchangeRateToUSD) / TROY_OUNCE_IN_GRAMS,
+    INTERNAL_CALCULATION_PRECISION
+  );
+
   return {
     rawPrice24kPerGram: rawPrice,
-    displayPrice24kPerGram: Number(rawPrice.toFixed(2)),
+    displayPrice24kPerGram: roundHalfUp(rawPrice, 2),
     currencyCode,
   };
 }
@@ -52,59 +65,47 @@ export function calculateCaratPrice(
   }
 
   const purityFactor = carat / 24;
-  const rawPrice = pureGold.rawPrice24kPerGram * purityFactor;
+  const rawPrice = roundHalfUp(
+    pureGold.rawPrice24kPerGram * purityFactor,
+    INTERNAL_CALCULATION_PRECISION
+  );
 
   return {
     carat,
     purityFactor,
     rawPricePerGram: rawPrice,
-    displayPricePerGram: Number(rawPrice.toFixed(2)),
+    displayPricePerGram: roundHalfUp(rawPrice, 2),
   };
 }
 
 /**
- * Evaluates VAT classification based on country rules, product classification, and purity
+ * Evaluates VAT classification based on country rules, product classification, and purity.
+ * Delegates to the decoupled tax domain module.
  */
 export function evaluateVatClassification(
   country: CountryConfig,
   classification: ProductClassification,
   carat: SupportedCarat,
-  isCertifiedTradable: boolean
+  isCertifiedTradable: boolean = false
 ): TaxClassificationResult {
-  if (!country.vat.isVatEnabled) {
-    return {
-      vatRatePercent: 0,
-      isZeroRated: true,
-      reasonAr: 'لا تطبق ضريبة القيمة المضافة في هذه الدولة.',
-    };
-  }
-
-  const purityPercent = (carat / 24) * 100;
-  const isInvestment =
-    classification === 'INVESTMENT_BULLION' || classification === 'INVESTMENT_COIN';
-
-  if (
-    country.vat.qualifyingInvestmentBullionZeroRated &&
-    isInvestment &&
-    purityPercent >= country.vat.minimumPurityForZeroRating &&
-    isCertifiedTradable
-  ) {
-    return {
-      vatRatePercent: 0,
-      isZeroRated: true,
-      reasonAr: 'خاضع لنسبة الصفر (0%) كمعادن استثمارية مؤهلة بنقاء 99% فأكثر وفق لوائح ZATCA.',
-    };
-  }
+  const result = evaluateVatRules({
+    countryCode: country.code,
+    classification,
+    carat,
+    hasPurityCertificate: isCertifiedTradable,
+    isTradableMarketStandard: isCertifiedTradable,
+  });
 
   return {
-    vatRatePercent: country.vat.standardRatePercent,
-    isZeroRated: false,
-    reasonAr: `خاضع للضريبة بالنسبة الأساسية (${country.vat.standardRatePercent}%) على إجمالي القيمة والمصنعية.`,
+    vatRatePercent: result.vatRatePercent,
+    isZeroRated: result.isZeroRated,
+    reasonAr: result.legalBasisAr,
+    verificationStatus: result.legalStatus,
   };
 }
 
 /**
- * Calculates final estimated retail price (Raw + Making + Indicative VAT)
+ * Calculates final estimated retail price (Raw + Making + Indicative VAT).
  */
 export function calculateEstimatedRetailPrice(params: {
   weightGrams: number;
@@ -125,47 +126,49 @@ export function calculateEstimatedRetailPrice(params: {
     isCertifiedTradable = false,
   } = params;
 
-  if (weightGrams <= 0) {
-    throw new Error('Weight must be greater than zero');
-  }
-
   const caratInfo = calculateCaratPrice(pureGold, carat);
-  const taxDetails = evaluateVatClassification(
-    country,
-    classification,
+  const retailResult = calculateRetailOrderPrice({
+    weightGrams,
     carat,
-    isCertifiedTradable
-  );
+    rawGoldPricePerGram: caratInfo.rawPricePerGram,
+    makingChargePerGram,
+    classification,
+    countryCode: country.code,
+    hasPurityCertificate: isCertifiedTradable,
+    isTradableMarketStandard: isCertifiedTradable,
+  });
 
-  const rawGoldValue = weightGrams * caratInfo.rawPricePerGram;
-  const makingChargeTotal = weightGrams * makingChargePerGram;
-  const subtotalBeforeTax = rawGoldValue + makingChargeTotal;
-  const vatAmount = subtotalBeforeTax * (taxDetails.vatRatePercent / 100);
-  const grandTotal = subtotalBeforeTax + vatAmount;
+  const taxDetails: TaxClassificationResult = {
+    vatRatePercent: retailResult.vatRatePercent,
+    isZeroRated: retailResult.isZeroRated,
+    reasonAr: retailResult.legalBasisAr,
+    verificationStatus: retailResult.legalStatus,
+  };
 
   return {
     weightGrams,
     carat,
     classification,
-    rawGoldValue: Number(rawGoldValue.toFixed(2)),
-    makingChargeTotal: Number(makingChargeTotal.toFixed(2)),
-    subtotalBeforeTax: Number(subtotalBeforeTax.toFixed(2)),
-    vatAmount: Number(vatAmount.toFixed(2)),
-    grandTotal: Number(grandTotal.toFixed(2)),
+    rawGoldValue: retailResult.rawGoldValue,
+    makingChargeTotal: retailResult.makingChargeTotal,
+    subtotalBeforeTax: retailResult.subtotalBeforeTax,
+    vatAmount: retailResult.vatAmount,
+    grandTotal: retailResult.grandTotal,
     currencyCode: pureGold.currencyCode,
-    pricePerGramTotal: Number((grandTotal / weightGrams).toFixed(2)),
+    pricePerGramTotal: retailResult.pricePerGramTotal,
     taxDetails,
   };
 }
 
 /**
- * Builds complete traceable price state for a country
+ * Builds complete traceable price state for a country.
  */
 export function buildTraceablePriceState(
   spot: RawSpotPrice,
   exchangeRate: ExchangeRateInfo,
   country: CountryConfig,
-  isSimulated = false
+  isSimulated = false,
+  explicitFreshness?: DataFreshnessStatus
 ): TraceablePriceState {
   const pureGold = calculatePureGoldPrice(
     spot.priceUSD,
@@ -178,12 +181,16 @@ export function buildTraceablePriceState(
     carats[carat] = calculateCaratPrice(pureGold, carat);
   }
 
+  const freshness: DataFreshnessStatus = isSimulated
+    ? 'SIMULATED'
+    : explicitFreshness || 'DELAYED'; // Does NOT default to LIVE without verified live feed
+
   return {
     spot,
     exchangeRate,
     pureGold,
     carats,
-    freshness: isSimulated ? 'SIMULATED' : 'LIVE',
+    freshness,
     isSimulated,
     environment: process.env.NODE_ENV === 'production' ? 'PRODUCTION' : 'DEVELOPMENT',
     lastSuccessfulUpdate: new Date().toISOString(),

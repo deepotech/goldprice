@@ -24,7 +24,7 @@ describe('Data Quality & Simulation Isolation Suite', () => {
     const records: Array<Partial<TraceablePriceState>> = [
       { isSimulated: false, freshness: 'LIVE' },
       { isSimulated: true, freshness: 'SIMULATED' },
-      { isSimulated: false, freshness: 'WEEKEND_CLOSED' },
+      { isSimulated: false, freshness: 'STALE' },
     ];
 
     const isProduction = true;

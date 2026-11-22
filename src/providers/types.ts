@@ -1,34 +1,60 @@
 /**
- * Data Provider Contracts & Interfaces
- * Keeps all API keys strictly server-side and prepares for multi-provider fallback.
+ * Data Provider Contracts & Interfaces (Task 3)
+ * Enforces unified provider abstraction, server-side isolation,
+ * credential security, and robust error classification.
  */
 
-import { RawSpotPrice } from '@/domain/pricing/types';
+export type ProviderErrorCode =
+  | 'NOT_CONFIGURED'
+  | 'TIMEOUT'
+  | 'RATE_LIMITED'
+  | 'AUTH_FAILED'
+  | 'SCHEMA_ERROR'
+  | 'NETWORK_ERROR'
+  | 'UNAVAILABLE';
 
 export interface ProviderFetchResult {
   success: boolean;
-  spot?: RawSpotPrice;
   providerName: string;
-  statusCode?: number;
+  spotPriceUSD?: number;
+  spotPriceSAR?: number;
+  sourceTimestamp?: string;
+  retrievalTimestamp: string;
   latencyMs?: number;
+  statusCode?: number;
+  rawPayload?: unknown;
   error?: string;
-  fetchedAt: string;
-}
-
-export interface IGoldPriceProvider {
-  readonly providerName: string;
-  readonly isConfigured: boolean;
-  
-  /**
-   * Fetches latest XAU spot price in USD
-   */
-  fetchSpotPriceUSD(): Promise<ProviderFetchResult>;
+  errorCode?: ProviderErrorCode;
 }
 
 export interface ProviderHealthStatus {
   providerName: string;
+  isConfigured: boolean;
   isAvailable: boolean;
   lastCheckedAt: string;
   lastSuccessfulSync?: string;
   consecutiveFailures: number;
+  lastLatencyMs?: number;
+  lastError?: string;
+}
+
+export interface FetchOptions {
+  timeoutMs?: number;
+}
+
+export type HttpFetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export interface IGoldPriceProvider {
+  readonly providerName: string;
+  readonly isConfigured: boolean;
+
+  /**
+   * Fetches the latest spot price in USD
+   */
+  fetchSpotPriceUSD(options?: FetchOptions): Promise<ProviderFetchResult>;
+
+  /**
+   * Checks provider operational health and connectivity status
+   */
+  checkHealth(): Promise<ProviderHealthStatus>;
 }

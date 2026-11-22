@@ -1,0 +1,251 @@
+/**
+ * Pricing Service Coordinator (Phase 2 Core Service)
+ * Orchestrates Cache, Multi-Provider Fetching, Data Validation,
+ * Anomaly Detection, Engine Calculation, and History Persistence.
+ */
+
+import { COUNTRIES, SupportedCountryCode } from '@/config/countries.config';
+import { defaultCache } from '@/lib/cache/in-memory-cache';
+import { GoldAPIProvider } from '@/providers/gold-api.provider';
+import { MetalsAPIProvider } from '@/providers/metals-api.provider';
+import { IGoldPriceProvider, ProviderFetchResult } from '@/providers/types';
+import { validateCandidateTick, LastKnownValidTick } from '@/domain/validation/data-validator';
+import { defaultAnomalyDetector, AnomalyReport } from '@/domain/anomaly/anomaly-detector';
+import { deriveDataFreshnessStatus } from '@/domain/status/data-status-manager';
+import { calculateSaudiGoldPrices } from './engine';
+import { PricingEngineOutput, DataFreshnessStatus } from './types';
+import { defaultPriceHistoryRepository } from '@/domain/history/price-history-repository';
+import { SIMULATED_SPOT_FIXTURE_USD, SIMULATED_SAR_EXCHANGE_FIXTURE } from './fixtures';
+
+export interface GetPricesOptions {
+  countryCode?: SupportedCountryCode;
+  forceSimulation?: boolean;
+  bypassCache?: boolean;
+}
+
+export interface PricingServiceResult {
+  prices: PricingEngineOutput;
+  status: DataFreshnessStatus;
+  provider: string;
+  anomalyReport?: AnomalyReport;
+  isFallback: boolean;
+  cached: boolean;
+}
+
+export class PricingService {
+  private primaryProvider: IGoldPriceProvider;
+  private backupProvider: IGoldPriceProvider;
+  private lastKnownValidTick?: LastKnownValidTick;
+
+  constructor(options?: {
+    primaryProvider?: IGoldPriceProvider;
+    backupProvider?: IGoldPriceProvider;
+  }) {
+    this.primaryProvider = options?.primaryProvider ?? new GoldAPIProvider();
+    this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
+  }
+
+  /**
+   * Retrieves current validated gold prices.
+   */
+  async getCurrentPrices(options?: GetPricesOptions): Promise<PricingServiceResult> {
+    const countryCode = options?.countryCode ?? 'SA';
+    const country = COUNTRIES[countryCode] ?? COUNTRIES.SA;
+    const isSimulated = options?.forceSimulation ?? false;
+
+    // 1. Simulation Path (Local Dev / Testing)
+    if (isSimulated) {
+      const now = new Date().toISOString();
+      const prices = calculateSaudiGoldPrices({
+        spotPriceUSD: SIMULATED_SPOT_FIXTURE_USD.priceUSD,
+        spotPriceCurrency: 'USD',
+        usdToSarRate: SIMULATED_SAR_EXCHANGE_FIXTURE.rateToUSD,
+        sourceProvider: 'SIMULATED_LOCAL_DEV_FIXTURE',
+        sourceTimestamp: SIMULATED_SPOT_FIXTURE_USD.timestamp,
+        retrievalTimestamp: now,
+        dataStatus: 'SIMULATED',
+        isSimulated: true,
+      });
+
+      return {
+        prices,
+        status: 'SIMULATED',
+        provider: 'SIMULATED_FIXTURE',
+        isFallback: false,
+        cached: false,
+      };
+    }
+
+    // 2. Check Cache
+    const cacheKey = `gold:prices:${countryCode.toLowerCase()}`;
+    if (!options?.bypassCache) {
+      const cached = await defaultCache.get<PricingEngineOutput>(cacheKey);
+      if (cached) {
+        return {
+          prices: cached,
+          status: cached.dataFreshnessStatus,
+          provider: cached.sourceMetadata.sourceProvider,
+          isFallback: false,
+          cached: true,
+        };
+      }
+    }
+
+    // 3. Attempt Primary Provider (GoldAPI)
+    let fetchResult: ProviderFetchResult;
+    let isFallback = false;
+
+    if (this.primaryProvider.isConfigured) {
+      fetchResult = await this.primaryProvider.fetchSpotPriceUSD();
+    } else if (this.backupProvider.isConfigured) {
+      fetchResult = await this.backupProvider.fetchSpotPriceUSD();
+      isFallback = true;
+    } else {
+      // Neither provider is configured
+      fetchResult = {
+        success: false,
+        providerName: 'NONE',
+        retrievalTimestamp: new Date().toISOString(),
+        errorCode: 'NOT_CONFIGURED',
+        error: 'No price provider is configured in environment variables (GOLDAPI_KEY / METALS_API_KEY)',
+      };
+    }
+
+    // If primary failed and backup configured, engage backup
+    if (!fetchResult.success && !isFallback && this.backupProvider.isConfigured) {
+      fetchResult = await this.backupProvider.fetchSpotPriceUSD();
+      isFallback = true;
+    }
+
+    // 4. Handle Outage / Failure: Fallback to Last Known Valid Price if available
+    if (!fetchResult.success || !fetchResult.spotPriceUSD) {
+      const staleCache = await defaultCache.getStale<PricingEngineOutput>(cacheKey);
+      if (staleCache) {
+        const fallbackPrices: PricingEngineOutput = {
+          ...staleCache.value,
+          dataFreshnessStatus: 'PROVIDER_ERROR',
+        };
+        return {
+          prices: fallbackPrices,
+          status: 'PROVIDER_ERROR',
+          provider: fallbackPrices.sourceMetadata.sourceProvider,
+          isFallback: true,
+          cached: true,
+        };
+      }
+
+      // No fallback available -> Return unavailable state error
+      throw new Error(
+        `PRICE_DATA_UNAVAILABLE: ${fetchResult.error || 'All upstream gold price feeds failed'}`
+      );
+    }
+
+    // 5. Data Validation Layer
+    const rateToUSD = country.exchangeRate.officialPegRateToUSD ?? 3.75;
+    const validation = validateCandidateTick(
+      {
+        spotPriceUSD: fetchResult.spotPriceUSD,
+        currency: 'USD',
+        sourceTimestamp: fetchResult.sourceTimestamp ?? fetchResult.retrievalTimestamp,
+        retrievalTimestamp: fetchResult.retrievalTimestamp,
+        usdToSarRate: rateToUSD,
+        providerName: fetchResult.providerName,
+      },
+      this.lastKnownValidTick
+    );
+
+    if (!validation.isValid) {
+      throw new Error(`DATA_VALIDATION_FAILED: [${validation.code}] ${validation.errorMessage}`);
+    }
+
+    // 6. Anomaly Detection Layer
+    const anomalyReport = defaultAnomalyDetector.evaluateTick({
+      candidatePriceUSD: validation.validatedSpotUSD!,
+      candidateTimestamp: validation.sourceTimestampISO!,
+      providerName: fetchResult.providerName,
+      rawPayload: fetchResult.rawPayload,
+      previousPriceUSD: this.lastKnownValidTick?.spotPriceUSD,
+      previousTimestamp: this.lastKnownValidTick?.sourceTimestamp,
+    });
+
+    if (anomalyReport.action === 'REJECT_SUSPICIOUS') {
+      // Reject corrupted tick and engage fallback
+      const staleCache = await defaultCache.getStale<PricingEngineOutput>(cacheKey);
+      if (staleCache) {
+        return {
+          prices: { ...staleCache.value, dataFreshnessStatus: 'STALE' },
+          status: 'STALE',
+          provider: staleCache.value.sourceMetadata.sourceProvider,
+          anomalyReport,
+          isFallback: true,
+          cached: true,
+        };
+      }
+      throw new Error(`ANOMALY_REJECTED: ${anomalyReport.reasonAr}`);
+    }
+
+    // 7. Derive Freshness Status
+    const freshnessStatus = deriveDataFreshnessStatus({
+      isSimulated: false,
+      hasProviderError: false,
+      hasValidData: true,
+      sourceTimestamp: validation.sourceTimestampISO,
+    });
+
+    // 8. Calculate Prices via Pricing Engine
+    const calculatedPrices = calculateSaudiGoldPrices({
+      spotPriceUSD: validation.validatedSpotUSD!,
+      spotPriceCurrency: 'USD',
+      usdToSarRate: rateToUSD,
+      sourceProvider: fetchResult.providerName,
+      sourceTimestamp: validation.sourceTimestampISO!,
+      retrievalTimestamp: validation.retrievalTimestampISO!,
+      dataStatus: freshnessStatus,
+      isSimulated: false,
+    });
+
+    // 9. Update Cache (TTL = 60 seconds)
+    await defaultCache.set(cacheKey, calculatedPrices, 60);
+
+    // 10. Update Last Known Valid Tick
+    this.lastKnownValidTick = {
+      spotPriceUSD: validation.validatedSpotUSD!,
+      sourceTimestamp: validation.sourceTimestampISO!,
+      retrievalTimestamp: validation.retrievalTimestampISO!,
+      providerName: fetchResult.providerName,
+    };
+
+    // 11. Persist to History Repository
+    for (const carat of [24, 22, 21, 18, 14] as const) {
+      const caratData = calculatedPrices.carats[carat];
+      await defaultPriceHistoryRepository.saveRecord({
+        countryCode,
+        carat,
+        pricePerGram: caratData.displayPricePerGram,
+        currency: calculatedPrices.currency,
+        spotPriceUSD: validation.validatedSpotUSD!,
+        exchangeRateToUSD: rateToUSD,
+        provider: fetchResult.providerName,
+        sourceTimestamp: validation.sourceTimestampISO!,
+        retrievalTimestamp: validation.retrievalTimestampISO!,
+        validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
+        isSimulated: false,
+      });
+    }
+
+    return {
+      prices: calculatedPrices,
+      status: freshnessStatus,
+      provider: fetchResult.providerName,
+      anomalyReport: anomalyReport.isAnomaly ? anomalyReport : undefined,
+      isFallback,
+      cached: false,
+    };
+  }
+
+  getLastKnownValidTick(): LastKnownValidTick | undefined {
+    return this.lastKnownValidTick;
+  }
+}
+
+export const defaultPricingService = new PricingService();
