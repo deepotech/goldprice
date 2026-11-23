@@ -1,33 +1,34 @@
-# خطة التنفيذ المراجعة والمعتمدة — Revised Implementation Roadmap (Phase 0.6)
+# خطة التنفيذ المراجعة والمعتمدة — Revised Implementation Roadmap
 
 ## 1. الترتيب الزمني لمراحل المشروع (Phased Roadmap)
 
 ```text
 [X] PHASE 0: Market Research & Competitor Analysis (مكتمل)
 [X] PHASE 0.5: Research Validation & Formula Testing (مكتمل)
-[X] PHASE 0.6: Final Technical, Legal & Data Quality Audit (مكتمل الآن)
-  ⬇️ [بانتظار موافقة المستخدم الصريحة للاعتماد]
-[ ] PHASE 1: Product Strategy & Country Architecture (Next.js Setup & Configs)
-[ ] PHASE 2: Data Infrastructure & Pricing Engine (API Integration & Memory Cache)
-[ ] PHASE 3: UI/UX System & Design Tokens (RTL Mobile First)
-[ ] PHASE 4: Financial Calculators Suite (Gold & Zakat Calculators)
-[ ] PHASE 5: Historical Data & Verified Charts Archive
-[ ] PHASE 6: Technical SEO & Programmatic Pages
-[ ] PHASE 7: Database & Persistence Integration (Prisma & PostgreSQL)
-[ ] PHASE 8: Trust, E-E-A-T & Monetization Foundation
-[ ] PHASE 9: Quality Assurance & Cross-device Testing
-[ ] PHASE 10: Production Deployment & Monitoring
+[X] PHASE 0.6: Final Technical, Legal & Data Quality Audit (مكتمل)
+[X] PHASE 1: Product Strategy & Country Architecture (Next.js Setup & Configs) (مكتمل)
+[X] PHASE 2: Data Infrastructure & Pricing Engine (API Integration & Memory Cache) (مكتمل)
+[X] PHASE 3: Persistent Database & Data Infrastructure (Prisma & PostgreSQL Schema) (مكتمل)
+[X] PHASE 3.1: Real Infrastructure Integration Audit (مكتمل)
+[X] PHASE 3.2: Production Simulation Guard & API Security Hardening (مكتمل)
+[X] PHASE 4: Frontend, User Experience & SEO Product Interface (مكتمل الآن)
+  ⬇️ [بانتظار توجيه وموافقة المستخدم الصريحة للاعتماد]
+[ ] PHASE 5: Historical Data, Charts Archive & Provider Integration
+[ ] PHASE 6: Production Infrastructure Verification (PostgreSQL & Redis Live)
+[ ] PHASE 7: Advanced SEO & Content Expansion
+[ ] PHASE 8: Production Deployment, Monitoring & Alerting
 ```
 
 ---
 
-## 2. تفاصيل متطلبات الإصدار الأولي للسوق السعودي (Initial MVP Deliverables)
+## 2. تفاصيل متطلبات المراحل المنفذة
 
-| المرحلة | التركيز الفني المعتمد | شروط القبول الصارمة |
+| المرحلة | التركيز الفني المعتمد | حالة التنفيذ |
 |---|---|---|
-| **PHASE 1 (الهيكل البرمجي)** | تهيئة مشروع Next.js 15 App Router مع TypeScript و Tailwind CSS ودعم RTL كامل، وبناء ملف إعدادات الدول `countries.config.ts`. | دعم إضافة دولة جديدة بملف إعدادات دون المساس بالواجهة، خلو الكود من أي حزم زائدة. |
-| **PHASE 2 (محرك البيانات)** | دمج محرك الحسابات الرياضي في `src/lib/engine` مع In-Memory LRU Cache، وعميل استدعاء GoldAPI مع حماية مفاتيح البيئة. | عدم تسريب أي مفاتيح للـ Frontend، وفلترة أي سجل يحمل `isSimulated=true` في بيئة الإنتاج. |
-| **PHASE 3 (واجهة المستخدم)** | بناء الصفحة الرئيسية لـ `/sa/` بتصميم مالي أنيق (Navy & Gold)، وبطاقات العيارات (24, 22, 21, 18)، وشارة حالة البيانات (مباشر / مغلق). | درجة أداء Lighthouse $\ge 95$ على الهاتف المحمول، و صفر اهتزاز في الصفحة (CLS = 0). |
-| **PHASE 4 (الحاسبات)** | حاسبة الذهب الذكية بالمصنعية والضريبة 15% وحاسبة زكاة الذهب الشرعية بالنصاب الدقيق 85 جرام عيار 24. | تطابق كامل مع حالات الاختبار البرمجية في `tests/verify_pricing_engine.js`. |
-| **PHASE 5 (الرسوم والبيانات)** | رسم بياني تفاعلي خفيف وسريع يعتمد فقط على البيانات التاريخية المرخصة والمخزنة فعلياً. | تحميل الرسم البياني في أقل من 200ms دون تأخير تحميل الصفحة. |
-| **PHASE 6 (الـ SEO التقني)** | Metadata ديناميكية، OpenGraph، وSchemas معتمدة (Organization, BreadcrumbList, WebSite). | اجتياز أداة Google Rich Results Test بنسبة 100%. |
+| **PHASE 1 (الهيكل البرمجي)** | تهيئة مشروع Next.js App Router مع TypeScript و Tailwind CSS ودعم RTL كامل، وبناء ملف إعدادات الدول `countries.config.ts`. | **مكتمل** (18 اختباراً ناجحاً) |
+| **PHASE 2 (محرك البيانات)** | دمج محرك الحسابات الرياضي المستقل في `src/domain/pricing/engine.ts` مع In-Memory LRU Cache، وعزل الحسابات عن العرض. | **مكتمل** (109 اختبارات ناجحة) |
+| **PHASE 3 (البنية الدائمة)** | بناء مخطط Prisma لـ PostgreSQL ومحول Redis للكاش ومسارات الـ API الأربعة. | **مكتمل** (139 اختباراً ناجحاً) |
+| **PHASE 3.1 (تدقيق البنية)** | تدقيق شامل مستقل لحالة اتصال البنية التحتية الدائمة وتوثيق المعوقات الحقيقية. | **مكتمل** (139 اختباراً ناجحاً) |
+| **PHASE 3.2 (تحصين الحماية)** | منع معلمات المحاكاة في بيئة الإنتاج (`simulate=true`) على كافة المسارات وفي خدمة التسعير. | **مكتمل** (162 اختباراً ناجحاً) |
+| **PHASE 4 (الواجهة والـ SEO)** | واجهة متكاملة للسوق السعودي RTL للجوال والديسكتوب، حاسبة الذهب بالمصنعية والضريبة، حاسبة فارق البيع والشراء، حاسبة الزكاة الفقهية، السجل التاريخي الآمن، الصفحات المؤسسية، وSEO وبيانات Schema.org. | **مكتمل الآن** (183 اختباراً ناجحاً) |
+| **PHASE 5 (الرسوم والمزودات)** | ربط مزودات الأسعار الحية الحقيقية وتفعيل الرسم البياني التفاعلي بالسلاسل الزمنية المخزنة فعلياً. | **لم تبدأ إطلاقاً** |

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: '%s | منصة أسعار الذهب',
   },
   description: 'متابعة حية ومحدثة لأسعار الذهب بالريال السعودي والدولار، أسعار جرام عيار 24، 22، 21، 18، الأونصة، والسبائك وحاسبة الذهب والزكاة.',
-  keywords: ['سعر الذهب اليوم في السعودية', 'سعر جرام الذهب عيار 21', 'سعر الذهب عيار 24', 'سعر أونصة الذهب', 'حاسبة الذهب'],
+  keywords: ['سعر الذهب اليوم في السعودية', 'سعر جرام الذهب عيار 21', 'سعر الذهب عيار 24', 'سعر أونصة الذهب', 'حاسبة الذهب', 'زكاة الذهب'],
   authors: [{ name: 'فريق منصة أسعار الذهب' }],
   robots: {
     index: true,
@@ -40,7 +40,7 @@ export default function RootLayout({
         <WebSiteJsonLd />
       </head>
       <body className="min-h-screen flex flex-col bg-surface-light text-navy-900 antialiased font-arabic">
-        <SimulatedDataBadge isSimulated={true} />
+        <SimulatedDataBadge />
         <Header />
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {children}
