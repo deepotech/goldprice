@@ -316,3 +316,59 @@
 - تم اجتياز تدقيق القبول للمرحلة الرابعة بنجاح تام.
 - **تأكيد قاطع: لم يتم البدء في المرحلة الخامسة (PHASE 5) إطلاقاً.**
 - التوقف التام بانتظار توجيهات المستخدم الكريمة للمرحلة التالية.
+
+---
+
+## [2026-11-23] — إنجاز المرحلة الخامسة: تكامل مزودي البيانات الحية والجاهزية للإنتاج (PHASE 5)
+
+### 1. الإنجازات المحققة في المرحلة الخامسة:
+1. **التحقق من التراخيص القانونية لمزودي البيانات (Provider Licensing):**
+   - فحص شروط الاستخدام لـ GoldAPI.io و Metals-API مباشرة عبر المصادر الرسمية وتوثيقها في `docs/PHASE_5_PROVIDER_LICENSING_REVIEW.md`.
+   - تأكيد اشتراط الخطط المدفوعة للعرض العام وحظر الخطة المجانية لـ Metals-API من الاستخدام التجاري.
+   - تصنيف الاعتماد للإنتاج كـ `CONDITIONALLY APPROVED (REQUIRES_USER_ACTION)`.
+2. **محولات مزودي البيانات المتينة (Resilient Provider Adapters):**
+   - ترقية `GoldAPIProvider` و `MetalsAPIProvider` مع دعم قراءة المفاتيح بأمان عبر خيارات متعددة (`GOLDAPI_API_KEY` و `GOLDAPI_KEY`).
+   - تطبيق سياسة مهلة زمنية صارمة عبر `AbortController` (5000ms).
+   - تطبيق سياسة إعادة محاولة آمنة للأخطاء العابرة (5xx / شبكة) مع منع إعادة المحاولة في أخطاء 401 و 429 وصحة المخطط.
+   - التحقق الصارم من العملة (`USD`) والمعدن (`XAU/GOLD`) ونبذ التوقيتات المستقبلية الزائدة عن 120 ثانية.
+   - اشتقاق حالات الصحة الست المعيارية: `HEALTHY`, `DEGRADED`, `UNAVAILABLE`, `RATE_LIMITED`, `AUTHENTICATION_FAILED`, `INVALID_RESPONSE`.
+3. **مستودعات البنية التحتية الدائمة لقاعدة البيانات (PostgreSQL Repositories):**
+   - استكمال مستودعات التخزين الدائمة لجميع نماذج Prisma الخمسة:
+     - `PriceSnapshot` (`PrismaPriceSnapshotRepository`, `InMemoryPriceSnapshotRepository`, `snapshot-repository-factory.ts`)
+     - `IngestionBatch` (`PrismaIngestionBatchRepository`, `InMemoryIngestionBatchRepository`, `ingestion-batch-repository-factory.ts`)
+     - `HistoricalPrice`, `ProviderHealth`, `AnomalyEvent`
+   - توثيق حالة التكامل في `docs/PHASE_5_POSTGRESQL_INTEGRATION.md` وتصنيفها كـ `IMPLEMENTED BUT NOT REAL-TESTED` لعدم توفر خادم محلي/سحابي.
+4. **تكامل الذاكرة المؤقتة (Cache & Redis Integration):**
+   - توثيق دعم Standard Redis TCP و Redis Cloud و Upstash Redis TCP، وتوضيح عدم دعم Upstash REST API.
+   - تطبيق عزل المفاتيح بحسب البيئة (`production:`, `development:`, `simulated:`).
+   - تطبيق التراجع لـ Stale Cache مع وسم `PROVIDER_ERROR` صريح ومنع اعتبار البيانات القديمة `LIVE`.
+   - توثيق حالة التكامل في `docs/PHASE_5_CACHE_INTEGRATION.md`.
+5. **مسار استيعاب الأسعار الحية المنضبط (Live Price Ingestion Pipeline):**
+   - إنشاء `LivePriceIngestionService` لتنفيذ المراحل الإحدى عشرة بالكامل مع كشف التباين بين المزودين وتسجيل الأحداث الشاذة.
+   - الفصل الدقيق بين وقت رصد السعر في السوق ووقت الاستيعاب في الخادم ووقت آخر رصد صالح.
+   - توثيق المسار في `docs/PHASE_5_DATA_INGESTION.md`.
+6. **التدقيق الأمني وحماية المحاكاة (Security & API Hardening):**
+   - حظر بارامتر المحاكاة `?simulate=true` في بيئة الإنتاج برمز HTTP 403.
+   - تدقيق مسارات API الأربعة وضمان خلو الاستجابات من أي مفاتيح أو أسرار.
+   - توثيق التدقيق الأمني في `docs/PHASE_5_SECURITY_AUDIT.md`.
+
+### 2. نتائج بوابات الجودة البرمجية واختبارات النظام:
+- **الاختبارات الآلية (`npm test`):** 210 اختبارات ناجحة بنسبة 100% عبر 17 ملف اختبار (+23 اختباراً جديداً في `phase5_live_data_integration.test.ts`).
+- **فحص الأنواع الصارم (`npm run typecheck`):** 0 أخطاء برمجية (`tsc --noEmit`).
+- **فحص التنسيق (`npm run lint`):** `✔ No ESLint warnings or errors`.
+- **فحص مخطط Prisma (`npx prisma validate`):** المخطط صالح ومطابق 100%.
+- **بناء الإنتاج الفعلي (`npm run build`):** نجاح تام لتوليد 21 مساراً بنسبة 100%.
+
+### 3. وثائق المرحلة الخامسة المعتمدة في `docs/`:
+- `docs/PHASE_5_PROVIDER_LICENSING_REVIEW.md`
+- `docs/PHASE_5_POSTGRESQL_INTEGRATION.md`
+- `docs/PHASE_5_CACHE_INTEGRATION.md`
+- `docs/PHASE_5_DATA_INGESTION.md`
+- `docs/PHASE_5_SECURITY_AUDIT.md`
+- `docs/PHASE_5_ACCEPTANCE_REPORT.md`
+
+### 4. الحالة الختامية والتوقف الصارم:
+- **الحالة الختامية المعتمدة:** **PHASE 5 PARTIALLY COMPLETED**  
+  (اكتمال برمجي واختباري كامل / بانتظار توفير اشتراكات المزودين وقاعدة البيانات بواسطة المستخدم).
+- **تأكيد قاطع: لم يتم البدء في المرحلة السادسة (PHASE 6) إطلاقاً.**
+- التوقف التام بانتظار توجيهات المستخدم الكريمة.

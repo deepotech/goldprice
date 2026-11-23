@@ -10,8 +10,18 @@ export type ProviderErrorCode =
   | 'RATE_LIMITED'
   | 'AUTH_FAILED'
   | 'SCHEMA_ERROR'
+  | 'INVALID_RESPONSE'
   | 'NETWORK_ERROR'
   | 'UNAVAILABLE';
+
+export type ProviderHealthState =
+  | 'HEALTHY'
+  | 'DEGRADED'
+  | 'UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'AUTHENTICATION_FAILED'
+  | 'INVALID_RESPONSE'
+  | 'NOT_CONFIGURED';
 
 export interface ProviderFetchResult {
   success: boolean;
@@ -31,6 +41,7 @@ export interface ProviderHealthStatus {
   providerName: string;
   isConfigured: boolean;
   isAvailable: boolean;
+  healthState?: ProviderHealthState;
   lastCheckedAt: string;
   lastSuccessfulSync?: string;
   consecutiveFailures: number;
@@ -40,6 +51,8 @@ export interface ProviderHealthStatus {
 
 export interface FetchOptions {
   timeoutMs?: number;
+  retries?: number;
+  retryDelayMs?: number;
 }
 
 export type HttpFetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

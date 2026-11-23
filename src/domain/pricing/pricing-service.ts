@@ -17,6 +17,8 @@ import { calculateSaudiGoldPrices } from './engine';
 import { PricingEngineOutput, DataFreshnessStatus } from './types';
 import { IPriceHistoryRepository } from '@/domain/history/types';
 import { getPriceHistoryRepository } from '@/domain/history/history-repository-factory';
+import { IPriceSnapshotRepository } from '@/domain/snapshot/types';
+import { getPriceSnapshotRepository } from '@/domain/snapshot/snapshot-repository-factory';
 import { IAnomalyAuditRepository } from '@/domain/anomaly/types';
 import { getAnomalyAuditRepository } from '@/domain/anomaly/anomaly-repository-factory';
 import { IProviderHealthRepository } from '@/domain/monitoring/types';
@@ -50,6 +52,7 @@ export class PricingService {
   private backupProvider: IGoldPriceProvider;
   private cache: ISharedCacheAdapter;
   private historyRepo: IPriceHistoryRepository;
+  private snapshotRepo: IPriceSnapshotRepository;
   private anomalyRepo: IAnomalyAuditRepository;
   private healthRepo: IProviderHealthRepository;
   private lastKnownValidTick?: LastKnownValidTick;
@@ -59,6 +62,7 @@ export class PricingService {
     backupProvider?: IGoldPriceProvider;
     cacheAdapter?: ISharedCacheAdapter;
     historyRepository?: IPriceHistoryRepository;
+    snapshotRepository?: IPriceSnapshotRepository;
     anomalyRepository?: IAnomalyAuditRepository;
     providerHealthRepository?: IProviderHealthRepository;
   }) {
@@ -66,6 +70,7 @@ export class PricingService {
     this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
     this.cache = options?.cacheAdapter ?? getCacheAdapter();
     this.historyRepo = options?.historyRepository ?? getPriceHistoryRepository();
+    this.snapshotRepo = options?.snapshotRepository ?? getPriceSnapshotRepository();
     this.anomalyRepo = options?.anomalyRepository ?? getAnomalyAuditRepository();
     this.healthRepo = options?.providerHealthRepository ?? getProviderHealthRepository();
   }
@@ -78,8 +83,10 @@ export class PricingService {
     const country = COUNTRIES[countryCode] ?? COUNTRIES.SA;
     const isSimulated = options?.forceSimulation ?? false;
     assertSimulationAllowed(isSimulated);
+    const resolvedEnv = resolveCurrentEnvironment();
     const environment: DataEnvironment =
-      options?.environment ?? (isSimulated ? 'SIMULATED' : resolveCurrentEnvironment());
+      options?.environment ??
+      (isSimulated ? 'SIMULATED' : resolvedEnv === 'SIMULATED' ? 'DEVELOPMENT' : resolvedEnv);
 
     // 1. Simulation Path (Local Dev / Testing)
     if (isSimulated) {
@@ -289,7 +296,37 @@ export class PricingService {
       providerName: fetchResult.providerName,
     };
 
-    // 11. Persist to History Repository
+    // 11. Persist Price Snapshot
+    try {
+      await this.snapshotRepo.saveSnapshot({
+        market: countryCode,
+        currency: calculatedPrices.currency,
+        spotPriceUSD: validation.validatedSpotUSD!,
+        usdToCurrencyRate: rateToUSD,
+        price24K: calculatedPrices.carats[24].displayPricePerGram,
+        price22K: calculatedPrices.carats[22].displayPricePerGram,
+        price21K: calculatedPrices.carats[21].displayPricePerGram,
+        price18K: calculatedPrices.carats[18].displayPricePerGram,
+        price14K: calculatedPrices.carats[14].displayPricePerGram,
+        priceOunceLocal: calculatedPrices.pricePerTroyOunceSAR.display,
+        sourceProvider: fetchResult.providerName,
+        sourceTimestamp: validation.sourceTimestampISO!,
+        retrievedAt: validation.retrievalTimestampISO!,
+        validatedAt: new Date().toISOString(),
+        dataStatus: freshnessStatus,
+        environment,
+        isSimulated: false,
+        validationMetadata: {
+          anomalyDetected: anomalyReport.isAnomaly,
+          anomalySeverity: anomalyReport.isAnomaly ? anomalyReport.status : 'NONE',
+          isFallback,
+        },
+      });
+    } catch {
+      // Snapshot persistence failure should not block price calculation delivery
+    }
+
+    // 12. Persist to History Repository
     for (const carat of [24, 22, 21, 18, 14] as const) {
       const caratData = calculatedPrices.carats[carat];
       await this.historyRepo.saveRecord({
