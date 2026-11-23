@@ -17,3 +17,10 @@ export class EnvironmentIsolationError extends Error {
     this.name = 'EnvironmentIsolationError';
   }
 }
+
+export class SimulationBlockedInProductionError extends EnvironmentIsolationError {
+  constructor(message = 'Simulation mode is not permitted in production environment') {
+    super(message);
+    this.name = 'SimulationBlockedInProductionError';
+  }
+}

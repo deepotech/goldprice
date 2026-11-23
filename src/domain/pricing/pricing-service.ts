@@ -25,6 +25,7 @@ import { DataEnvironment } from '@/domain/environment/types';
 import {
   buildIsolatedCacheKey,
   resolveCurrentEnvironment,
+  assertSimulationAllowed,
 } from '@/domain/environment/environment-guard';
 import { SIMULATED_SPOT_FIXTURE_USD, SIMULATED_SAR_EXCHANGE_FIXTURE } from './fixtures';
 
@@ -76,6 +77,7 @@ export class PricingService {
     const countryCode = options?.countryCode ?? 'SA';
     const country = COUNTRIES[countryCode] ?? COUNTRIES.SA;
     const isSimulated = options?.forceSimulation ?? false;
+    assertSimulationAllowed(isSimulated);
     const environment: DataEnvironment =
       options?.environment ?? (isSimulated ? 'SIMULATED' : resolveCurrentEnvironment());
 

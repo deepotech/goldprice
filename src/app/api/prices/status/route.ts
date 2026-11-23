@@ -6,11 +6,16 @@ import {
   getLondonMarketTime,
 } from '@/domain/status/data-status-manager';
 import { defaultPricingService } from '@/domain/pricing/pricing-service';
+import {
+  validateSimulationParam,
+  SimulationBlockedInProductionError,
+} from '@/domain/environment/environment-guard';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const countryParam = (searchParams.get('country') || 'SA').toUpperCase();
+    const simulateParam = validateSimulationParam(searchParams.get('simulate'));
 
     const country = getCountryByCode(countryParam);
     if (!country) {
@@ -31,7 +36,7 @@ export async function GET(request: NextRequest) {
     const londonTime = getLondonMarketTime();
 
     const detailedStatus = evaluateMarketAndDataStatus({
-      isSimulated: false,
+      isSimulated: simulateParam,
       hasProviderError: false,
       hasValidData: Boolean(lastTick),
       sourceTimestamp: lastTick?.sourceTimestamp,
@@ -64,6 +69,19 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: unknown) {
+    if (error instanceof SimulationBlockedInProductionError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'SIMULATION_NOT_ALLOWED',
+            message: 'Simulation mode is not permitted in production environment',
+          },
+        },
+        { status: 403 }
+      );
+    }
+
     return NextResponse.json(
       {
         success: false,

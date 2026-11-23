@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCountryByCode, SupportedCountryCode, SupportedCarat } from '@/config/countries.config';
 import { getPriceHistoryRepository } from '@/domain/history/history-repository-factory';
 import { DataEnvironment } from '@/domain/environment/types';
+import {
+  validateSimulationParam,
+  SimulationBlockedInProductionError,
+} from '@/domain/environment/environment-guard';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,7 +16,7 @@ export async function GET(request: NextRequest) {
     const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
     const sinceParam = searchParams.get('since');
     const untilParam = searchParams.get('until');
-    const simulateParam = searchParams.get('simulate') === 'true';
+    const simulateParam = validateSimulationParam(searchParams.get('simulate'));
 
     const country = getCountryByCode(countryParam);
     if (!country) {
@@ -103,6 +107,19 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: unknown) {
+    if (error instanceof SimulationBlockedInProductionError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'SIMULATION_NOT_ALLOWED',
+            message: 'Simulation mode is not permitted in production environment',
+          },
+        },
+        { status: 403 }
+      );
+    }
+
     return NextResponse.json(
       {
         success: false,

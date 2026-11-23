@@ -70,3 +70,21 @@ Documentation in early Phase 2/3 drafts stated:
 
 ### Documentation Rectification:
 `MARKET_HOURS_AND_DST.md` has been updated to explicitly clarify that the platform's continuous pricing schedule reflects the **Global OTC Spot Gold market**, using London local time as the standardized international reference clock, and does not represent the twice-daily discrete LBMA benchmark auction hours. The programmatic schedule rules remain intact.
+
+---
+
+## 4. Remaining Verification Requirements for Future Phases
+
+As audited in Phase 3.2, market opening and closing hours remain unchanged in this phase. The following requirements must be verified against live upstream vendor documentation before claiming complete market schedule fidelity:
+
+1. **Exact Provider & Instrument Trading Calendar:**
+   - GoldAPI.io and Metals-API report specific instruments (`XAU/USD`, `XAU/SAR`, etc.). The precise cutoff times of each upstream provider's feed must be mapped directly against their official API service level agreements (SLAs).
+2. **Venue Disambiguation:**
+   - Distinguish formally between:
+     - **LBMA Benchmark Auctions:** Discrete settlements (10:30 and 15:00 London time).
+     - **Global OTC Interbank Spot:** Continuous 24/5 liquidity network.
+     - **CME/COMEX Gold Futures:** NY Mercantile Exchange session rules and daily maintenance halts (e.g. 17:00–18:00 ET).
+3. **London vs. New York DST Transition Asynchrony:**
+   - The US and UK transition to and from Daylight Saving Time on different calendar weekends (US typically changes in early March and early November; the UK changes on the last Sundays of March and October). During the 1–3 week transition windows ("shoulder periods"), the time difference between London and New York shifts from 5 hours to 4 hours. Market opening logic must account for this shift if COMEX settlement is adopted as a primary closing signal.
+4. **Avoidance of Universal Schedule Claims:**
+   - Avoid claiming one universal schedule for all gold prices: local physical gold souks (e.g. in Riyadh, Dubai, Cairo) operate on domestic retail hours and Saturday trading schedules that differ substantially from international wholesale OTC spot markets.

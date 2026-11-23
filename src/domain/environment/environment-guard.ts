@@ -2,7 +2,10 @@ import {
   DataEnvironment,
   ALLOWED_DATA_ENVIRONMENTS,
   EnvironmentIsolationError,
+  SimulationBlockedInProductionError,
 } from './types';
+
+export { SimulationBlockedInProductionError };
 
 /**
  * Validates data environment classification.
@@ -27,23 +30,55 @@ export function validateDataEnvironment(rawEnv: unknown): DataEnvironment {
 }
 
 /**
+ * Asserts that simulation is permitted under the current server environment.
+ * If server is running in PRODUCTION, throws SimulationBlockedInProductionError immediately.
+ * Fails closed: Query parameters or client input can never override server production classification.
+ */
+export function assertSimulationAllowed(simulateRequested?: boolean): void {
+  if (!simulateRequested) return;
+  const appEnv = process.env.APP_ENV || process.env.NODE_ENV;
+  const upper = appEnv ? appEnv.toUpperCase() : 'DEVELOPMENT';
+  if (upper === 'PRODUCTION' || upper === 'PROD') {
+    throw new SimulationBlockedInProductionError();
+  }
+}
+
+/**
+ * Validates and extracts a simulation boolean flag from a raw query parameter or unknown input.
+ * Fails closed: In PRODUCTION, any simulation request (simulate=true) throws SimulationBlockedInProductionError.
+ * In non-production, returns true ONLY if value is exactly string 'true' (case-insensitive).
+ * Any invalid, empty, or absent value returns false safely and deterministically.
+ */
+export function validateSimulationParam(rawParam: unknown): boolean {
+  if (typeof rawParam !== 'string') {
+    return false;
+  }
+  const isSimulated = rawParam.trim().toLowerCase() === 'true';
+  if (isSimulated) {
+    assertSimulationAllowed(true);
+  }
+  return isSimulated;
+}
+
+/**
  * Derives current application data environment from process environment or explicit flags.
  * Fails closed if the environment cannot be deterministically resolved.
+ * When server is in PRODUCTION, passing isSimulated=true is strictly forbidden.
  */
 export function resolveCurrentEnvironment(isSimulated?: boolean): DataEnvironment {
+  const appEnv = process.env.APP_ENV || process.env.NODE_ENV;
+  const upper = appEnv ? appEnv.toUpperCase() : 'DEVELOPMENT';
+  const isServerProduction = upper === 'PRODUCTION' || upper === 'PROD';
+
+  if (isServerProduction) {
+    if (isSimulated) {
+      throw new SimulationBlockedInProductionError();
+    }
+    return 'PRODUCTION';
+  }
+
   if (isSimulated) {
     return 'SIMULATED';
-  }
-
-  const appEnv = process.env.APP_ENV || process.env.NODE_ENV;
-  if (!appEnv) {
-    // In local development without APP_ENV set, fallback to DEVELOPMENT (never silently PRODUCTION)
-    return 'DEVELOPMENT';
-  }
-
-  const upper = appEnv.toUpperCase();
-  if (upper === 'PRODUCTION' || upper === 'PROD') {
-    return 'PRODUCTION';
   }
 
   if (upper === 'SIMULATED' || upper === 'TEST') {

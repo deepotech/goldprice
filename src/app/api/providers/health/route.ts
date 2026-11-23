@@ -1,11 +1,21 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { GoldAPIProvider } from '@/providers/gold-api.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
 import { getProviderHealthRepository } from '@/domain/monitoring/provider-health-factory';
-import { resolveCurrentEnvironment } from '@/domain/environment/environment-guard';
+import {
+  resolveCurrentEnvironment,
+  validateSimulationParam,
+  SimulationBlockedInProductionError,
+} from '@/domain/environment/environment-guard';
 
-export async function GET() {
+export async function GET(request: NextRequest): Promise<NextResponse>;
+export async function GET(): Promise<NextResponse>;
+export async function GET(request?: NextRequest): Promise<NextResponse> {
   try {
+    if (request) {
+      const { searchParams } = new URL(request.url);
+      validateSimulationParam(searchParams.get('simulate'));
+    }
     const goldApi = new GoldAPIProvider();
     const metalsApi = new MetalsAPIProvider();
 
@@ -75,6 +85,19 @@ export async function GET() {
       ],
     });
   } catch (error: unknown) {
+    if (error instanceof SimulationBlockedInProductionError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'SIMULATION_NOT_ALLOWED',
+            message: 'Simulation mode is not permitted in production environment',
+          },
+        },
+        { status: 403 }
+      );
+    }
+
     return NextResponse.json(
       {
         success: false,
