@@ -635,7 +635,10 @@ describe('PHASE 5 — Live Data Provider Integration & Production Readiness', ()
         cacheAdapter: cache,
       });
 
-      const result = await pricingService.getCurrentPrices({ countryCode: 'SA' });
+      const result = await pricingService.getCurrentPrices({
+        countryCode: 'SA',
+        bypassCache: true,
+      });
 
       expect(result.status).toBe('PROVIDER_ERROR');
       expect(result.isFallback).toBe(true);

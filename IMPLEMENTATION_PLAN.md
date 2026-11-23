@@ -13,8 +13,9 @@
 [X] PHASE 3.2: Production Simulation Guard & API Security Hardening (مكتمل)
 [X] PHASE 4: Frontend, User Experience & SEO Product Interface (مكتمل)
 [X] PHASE 4.1: Frontend Acceptance, Financial Logic & SEO Audit (مكتمل)
-[X] PHASE 5: Live Data Provider Integration & Production Readiness (مكتمل برمجياً ومعمارياً / بانتظار تفعيل اشتراكات المزودين وقاعدة البيانات الحية)
-  ⬇️ [بانتظار توجيه وموافقة المستخدم الصريحة للاعتماد]
+[X] PHASE 5: Live Data Provider Integration & Production Readiness (مكتمل برمجياً ومعمارياً)
+[X] PHASE 5.1: Final Verification & Infrastructure Readiness (مكتمل — جاهز لبيئة التجريب Staging)
+  ⬇️ [بانتظار توجيه وموافقة المستخدم الصريحة للاعتماد وتزويد بيانات الاعتماد]
 [ ] PHASE 6: Production Infrastructure & Real Services Verification (PostgreSQL & Redis Live)
 [ ] PHASE 7: Advanced SEO & Content Expansion
 [ ] PHASE 8: Production Deployment, Monitoring & Alerting
@@ -33,4 +34,5 @@
 | **PHASE 3.2 (تحصين الحماية)** | منع معلمات المحاكاة في بيئة الإنتاج (`simulate=true`) على كافة المسارات وفي خدمة التسعير. | **مكتمل** (162 اختباراً ناجحاً) |
 | **PHASE 4 (الواجهة والـ SEO)** | واجهة متكاملة للسوق السعودي RTL للجوال والديسكتوب، حاسبة الذهب بالمصنعية والضريبة، حاسبة فارق البيع والشراء، حاسبة الزكاة الفقهية، السجل التاريخي الآمن، الصفحات المؤسسية، وSEO وبيانات Schema.org. | **مكتمل** (183 اختباراً ناجحاً) |
 | **PHASE 4.1 (تدقيق القبول)** | تدقيق شامل لضريبة ZATCA، حاسبة الزكاة، خريطة الموقع الكنسية، والتحقق البصري للجوال بـ 7 مقاسات شاشات. | **مكتمل** (187 اختباراً ناجحاً) |
-| **PHASE 5 (المزودات والجاهزية)** | التحقق القانوني من تراخيص المزودين، محولات GoldAPI و Metals-API المتينة، خط استيعاب الأسعار الحية الـ 11 مرحلة، مستودعات التخزين الدائمة الـ 5، والتحصين الأمني. | **مكتمل برمجياً واختبارياً** (210 اختبارات ناجحة / مصنف كـ PARTIALLY COMPLETED لانتظار تفعيل المزودين الفعليين) |
+| **PHASE 5 (المزودات والجاهزية)** | التحقق القانوني من تراخيص المزودين، محولات GoldAPI و Metals-API المتينة، خط استيعاب الأسعار الحية الـ 11 مرحلة، مستودعات التخزين الدائمة الـ 5، والتحصين الأمني. | **مكتمل برمجياً واختبارياً** (210 اختبارات ناجحة / جاهز للـ Staging) |
+| **PHASE 5.1 (التحقق والجاهزية)** | التحقق المستقل من Git وبوابات الجودة الخمسة المستقلة وتدقيق التراخيص والمحولات والصلابة. | **مكتمل** (PHASE 5 READY FOR STAGING) |
