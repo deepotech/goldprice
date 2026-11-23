@@ -6,7 +6,7 @@ import {
   SCHOLARLY_DISCLAIMER_AR,
 } from '@/domain/zakat/zakat-calculator';
 
-describe('Zakat Calculator Domain Service (Phase 4E)', () => {
+describe('Zakat Calculator Domain Service (Phase 4E / 4.1 Audit)', () => {
   const price24k = 325.53; // SAR per gram
 
   it('calculates Zakat accurately for exactly 85g of pure 24K gold (exact Nisab)', () => {
@@ -47,6 +47,27 @@ describe('Zakat Calculator Domain Service (Phase 4E)', () => {
     expect(result.zakatDueValue).toBe(712.1);
   });
 
+  it('evaluates all 5 supported carats at their exact Nisab thresholds', () => {
+    const carats = [24, 22, 21, 18, 14] as const;
+
+    for (const c of carats) {
+      // Required gross weight to reach 85g pure 24K: 85 / (c / 24) = (85 * 24) / c
+      const exactNisabGrossWeight = (85 * 24) / c;
+
+      const result = calculateGoldZakat({
+        weightGrams: exactNisabGrossWeight,
+        carat: c,
+        price24kPerGram: price24k,
+        hawlSatisfied: true,
+      });
+
+      expect(result.pureGoldEquivalentGrams).toBeCloseTo(85, 2);
+      expect(result.isNisabReached).toBe(true);
+      expect(result.isZakatDue).toBe(true);
+      expect(result.zakatDueGrams24k).toBeCloseTo(2.125, 3);
+    }
+  });
+
   it('returns zero Zakat due when gold weight is below Nisab', () => {
     // 80g of 24K gold: below 85g Nisab
     const result = calculateGoldZakat({
@@ -64,8 +85,7 @@ describe('Zakat Calculator Domain Service (Phase 4E)', () => {
     expect(result.notesAr).toContain('لم يبلغ النصاب الشرعي');
   });
 
-  it('returns zero Zakat due when Hawl (one lunar year) is not satisfied', () => {
-    // 100g 24K (Nisab reached) but Hawl not satisfied
+  it('returns zero Zakat due when Hawl is explicitly false', () => {
     const result = calculateGoldZakat({
       weightGrams: 100,
       carat: 24,
@@ -78,6 +98,22 @@ describe('Zakat Calculator Domain Service (Phase 4E)', () => {
     expect(result.zakatDueGrams24k).toBe(0);
     expect(result.zakatDueValue).toBe(0);
     expect(result.notesAr).toContain('لم يكتمل عليه الحول الهجري');
+  });
+
+  it('does NOT silently declare Zakat due when Hawl is undefined/unknown', () => {
+    // Audit Requirement: Do not silently calculate Zakat as due when the required conditions are unknown.
+    const result = calculateGoldZakat({
+      weightGrams: 100,
+      carat: 24,
+      price24kPerGram: price24k,
+      // hawlSatisfied is omitted (undefined)
+    });
+
+    expect(result.isNisabReached).toBe(true);
+    expect(result.isZakatDue).toBe(false); // Must NOT be due!
+    expect(result.zakatDueGrams24k).toBe(0);
+    expect(result.zakatDueValue).toBe(0);
+    expect(result.notesAr).toContain('لم يتم تحديد أو تأكيد اكتمال الحول الهجري');
   });
 
   it('handles personal customary jewelry with explicit scholarly difference notice', () => {
@@ -96,12 +132,12 @@ describe('Zakat Calculator Domain Service (Phase 4E)', () => {
   });
 
   it('supports configurable custom Nisab baseline', () => {
-    // With custom Nisab of 90g, 88g 24K does not reach it
     const result = calculateGoldZakat({
       weightGrams: 88,
       carat: 24,
       price24kPerGram: price24k,
       customNisabGrams24k: 90,
+      hawlSatisfied: true,
     });
 
     expect(result.nisabGramsReference).toBe(90);

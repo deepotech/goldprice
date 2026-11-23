@@ -25,7 +25,11 @@ export function calculateGoldZakat(input: ZakatCalculationInput): ZakatCalculati
   }
 
   const holdingPurpose: GoldHoldingPurpose = input.holdingPurpose ?? 'SAVINGS_INVESTMENT';
-  const hawlSatisfied = input.hawlSatisfied ?? true;
+  // Hawl condition: Must be explicitly verified as true. If undefined or false, Zakat cannot be declared due.
+  const isHawlExplicitlyTrue = input.hawlSatisfied === true;
+  const isHawlUnknown = input.hawlSatisfied === undefined || input.hawlSatisfied === null;
+  const hawlSatisfied = isHawlExplicitlyTrue;
+
   const nisabGramsReference = input.customNisabGrams24k && input.customNisabGrams24k > 0
     ? input.customNisabGrams24k
     : DEFAULT_GOLD_NISAB_GRAMS_24K;
@@ -40,9 +44,9 @@ export function calculateGoldZakat(input: ZakatCalculationInput): ZakatCalculati
   const nisabValueLocalCurrency = roundHalfUp(nisabGramsReference * price24kPerGram, 2);
 
   // 3. Determine if Zakat is technically due based on inputs
-  // For personal customary jewelry, majority of jurists exempt it, but Hanafis obligate it.
-  // We calculate it if Nisab and Hawl are met, but add a clear clarifying note.
-  const isZakatDue = isNisabReached && hawlSatisfied;
+  // Requires both Nisab reached AND Hawl explicitly verified.
+  // Never silently assume Hawl when unknown.
+  const isZakatDue = isNisabReached && isHawlExplicitlyTrue;
 
   let zakatDueGrams24k = 0;
   let zakatDueValue = 0;
@@ -57,7 +61,9 @@ export function calculateGoldZakat(input: ZakatCalculationInput): ZakatCalculati
   if (!isNisabReached) {
     const diff = roundHalfUp(nisabGramsReference - pureGoldEquivalentGrams, 2);
     notesAr = `الوزن الصافي الخالص (${pureGoldEquivalentGrams} جم) لم يبلغ النصاب الشرعي (${nisabGramsReference} جم عيار 24). ينقص عن النصاب ${diff} جراماً، فلا تجب فيه الزكاة.`;
-  } else if (!hawlSatisfied) {
+  } else if (isHawlUnknown) {
+    notesAr = `الذهب بلغ النصاب الشرعي (${pureGoldEquivalentGrams} جم)، ولكن لم يتم تحديد أو تأكيد اكتمال الحول الهجري (سنة قمرية كاملة). لا تجب الزكاة شرعاً إلا بعد تمام الحول في ملك المزكي.`;
+  } else if (!isHawlExplicitlyTrue) {
     notesAr = `الذهب بلغ النصاب الشرعي (${pureGoldEquivalentGrams} جم)، ولكن لم يكتمل عليه الحول الهجري (سنة قمرية كاملة في ملكك). تجب الزكاة عند تمام الحول.`;
   } else if (holdingPurpose === 'PERSONAL_CUSTOMARY_JEWELLERY') {
     notesAr = `بلغ النصاب وحال عليه الحول. تنبيه فقهي: الحلي المعد للاستعمال الشخصي المعتاد محل خلاف فقهي معتبر؛ فجمهور الفقهاء (المالكية والشافعية والحنابلة) يرون عدم وجوب الزكاة فيه، بينما يوجبها الحنفية وبعض المحققين بمقدار ربع العشر (2.5%) المبين أعلاه.`;

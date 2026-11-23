@@ -127,6 +127,24 @@ describe('Phase 4: Frontend, UX & Calculators Integration Tests', () => {
       expect(bullion.vatAmount).toBe(0);
       expect(bullion.grandTotal).toBe(bullion.subtotalBeforeTax);
     });
+
+    it('marks uncertified 24K bullion as PENDING_LEGAL_VERIFICATION and applies 15% conservative VAT', () => {
+      const pure = calculatePureGoldPrice(spotUSD, rateUSDToSAR, 'SAR');
+      const uncertifiedBullion = calculateEstimatedRetailPrice({
+        weightGrams: 50,
+        carat: 24,
+        pureGold: pure,
+        country: COUNTRIES.SA,
+        makingChargePerGram: 5,
+        classification: 'INVESTMENT_BULLION',
+        isCertifiedTradable: false, // Missing assay certificate!
+      });
+
+      expect(uncertifiedBullion.taxDetails.isZeroRated).toBe(false);
+      expect(uncertifiedBullion.taxDetails.vatRatePercent).toBe(15);
+      expect(uncertifiedBullion.taxDetails.verificationStatus).toBe('PENDING_LEGAL_VERIFICATION');
+      expect(uncertifiedBullion.vatAmount).toBeGreaterThan(0);
+    });
   });
 
   describe('Buy/Sell Estimation Logic', () => {
@@ -192,6 +210,22 @@ describe('Phase 4: Frontend, UX & Calculators Integration Tests', () => {
       expect(result.notesAr).toContain('الحول');
     });
 
+    it('does NOT silently declare Zakat due when Hawl is omitted or unknown', () => {
+      const result = calculateGoldZakat({
+        weightGrams: 100,
+        carat: 24,
+        price24kPerGram: price24k,
+        holdingPurpose: 'SAVINGS_INVESTMENT',
+        // hawlSatisfied omitted
+      });
+
+      expect(result.isNisabReached).toBe(true);
+      expect(result.isZakatDue).toBe(false);
+      expect(result.zakatDueGrams24k).toBe(0);
+      expect(result.zakatDueValue).toBe(0);
+      expect(result.notesAr).toContain('لم يتم تحديد أو تأكيد اكتمال الحول الهجري');
+    });
+
     it('includes scholarly disclaimer and jewelry difference notes', () => {
       const result = calculateGoldZakat({
         weightGrams: 120,
@@ -207,12 +241,14 @@ describe('Phase 4: Frontend, UX & Calculators Integration Tests', () => {
   });
 
   describe('SEO, Sitemap & Robots Validation', () => {
-    it('includes all Phase 4 routes in sitemap', () => {
+    it('includes all canonical Phase 4 routes in sitemap and excludes redirecting root', () => {
       const entries = sitemap();
       const urls = entries.map((e) => e.url);
 
+      // Root path '/' redirects to '/sa' and must NOT be in sitemap to prevent search console redirect errors
+      expect(urls).not.toContain('https://goldpriceplatform.com/');
+
       const requiredPaths = [
-        'https://goldpriceplatform.com/',
         'https://goldpriceplatform.com/sa',
         'https://goldpriceplatform.com/sa/calculators',
         'https://goldpriceplatform.com/sa/calculators/gold',
@@ -226,6 +262,7 @@ describe('Phase 4: Frontend, UX & Calculators Integration Tests', () => {
         'https://goldpriceplatform.com/contact',
       ];
 
+      expect(urls).toHaveLength(11);
       for (const path of requiredPaths) {
         expect(urls).toContain(path);
       }

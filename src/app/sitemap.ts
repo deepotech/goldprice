@@ -5,18 +5,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = 'https://goldpriceplatform.com';
   const currentDate = new Date().toISOString();
 
+  // Audit-verified: Only canonical URLs returning HTTP 200 are included in sitemap.
+  // The root path '/' redirects to '/sa' and is therefore omitted to prevent redirect errors in search consoles.
   const routes: MetadataRoute.Sitemap = [
-    {
-      url: `${baseUrl}/`,
-      lastModified: currentDate,
-      changeFrequency: 'hourly',
-      priority: 1.0,
-    },
     {
       url: `${baseUrl}/${COUNTRIES.SA.slug}`,
       lastModified: currentDate,
       changeFrequency: 'hourly',
-      priority: 0.9,
+      priority: 1.0,
     },
     {
       url: `${baseUrl}/${COUNTRIES.SA.slug}/calculators`,

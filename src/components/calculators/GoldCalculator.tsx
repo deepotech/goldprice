@@ -184,9 +184,31 @@ export function GoldCalculator({
                 onChange={(e) => setClassification(e.target.value as ProductClassification)}
                 className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold-400"
               >
-                <option value="RETAIL_JEWELLERY">مشغولات وحلي ذهبية (تخضع لضريبة 15%)</option>
-                <option value="INVESTMENT_BULLION">سبائك أو عملات استثمارية نقية (تخضع لنسبة 0%)</option>
+                <option value="RETAIL_JEWELLERY">مشغولات وحلي ذهبية (تخضع لضريبة 15% على القيمة الإجمالية والمصنعية)</option>
+                <option value="INVESTMENT_BULLION">سبائك أو عملات استثمارية (تخضع لنسبة 0% للمؤهلة عيار 24 بشهادة معتمدة)</option>
               </select>
+            </div>
+          )}
+
+          {/* Certification Checkbox for Bullion */}
+          {classification === 'INVESTMENT_BULLION' && (
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isCertifiedTradable}
+                  onChange={(e) => setIsCertifiedTradable(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                />
+                <div>
+                  <span className="font-bold text-navy-900 block">
+                    شهادة نقاء معتمدة وختم تداول دولي (Assay Certificate)
+                  </span>
+                  <span className="text-[11px] text-slate-500 block mt-0.5 leading-relaxed">
+                    شرط إلزامي للخضوع لنسبة الصفر (0%) وفق المادة 36 من لائحة ZATCA. في حال عدم توفرها أو عدم التيقن، تُعامل السلعة احترازياً بالضريبة الأساسية 15% لحين إثبات الأهلية.
+                  </span>
+                </div>
+              </label>
             </div>
           )}
 
@@ -255,14 +277,26 @@ export function GoldCalculator({
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
-                  <span className="text-slate-600">
-                    ضريبة القيمة المضافة ZATCA ({calculationResult.taxDetails.vatRatePercent}%):
-                  </span>
-                  <span className={`font-bold font-mono ${calculationResult.taxDetails.isZeroRated ? 'text-emerald-700' : 'text-navy-900'}`}>
-                    {calculationResult.taxDetails.isZeroRated
-                      ? '0.00 ر.س (نسبة الصفر 0%)'
-                      : `${calculationResult.vatAmount.toFixed(2)} ر.س`}
-                  </span>
+                  <div>
+                    <span className="text-slate-600 block">
+                      ضريبة القيمة المضافة ZATCA ({calculationResult.taxDetails.vatRatePercent}%):
+                    </span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      {calculationResult.taxDetails.reasonAr}
+                    </span>
+                  </div>
+                  <div className="text-left shrink-0">
+                    <span className={`font-bold font-mono ${calculationResult.taxDetails.isZeroRated ? 'text-emerald-700' : 'text-navy-900'}`}>
+                      {calculationResult.taxDetails.isZeroRated
+                        ? '0.00 ر.س (نسبة الصفر 0%)'
+                        : `${calculationResult.vatAmount.toFixed(2)} ر.س`}
+                    </span>
+                    {calculationResult.taxDetails.verificationStatus === 'PENDING_LEGAL_VERIFICATION' && (
+                      <span className="block text-[10px] text-amber-700 font-medium mt-0.5">
+                        (احترازي — رهن التحقق من الشهادة)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Grand Total */}
