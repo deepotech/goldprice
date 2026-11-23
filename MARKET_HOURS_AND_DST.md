@@ -1,12 +1,30 @@
 # Market Hours & Daylight Saving Time (DST) Specification — Gold Price Platform (Phase 3)
 
 **Module:** `src/domain/status/data-status-manager.ts`  
-**Reference Venue:** London Bullion Market Association (LBMA) & Global OTC Spot Market  
+**Reference Venue:** Global Over-The-Counter (OTC) Spot Gold & Interbank Market (London Reference Clock)  
 **Timezone:** `Europe/London` (via standard `Intl.DateTimeFormat`)
 
 ---
 
-## 1. The DST Limitation Resolved
+## 1. Market Scope & Venue Distinction: Global OTC Spot vs. LBMA Benchmark
+
+It is essential to distinguish between the two primary gold market concepts:
+
+1. **LBMA Gold Price (Settlement Benchmark):**
+   - The London Bullion Market Association (LBMA) Gold Price is a **twice-daily electronic auction** administered by ICE Benchmark Administration (IBA).
+   - Occurs strictly at **10:30 AM (AM Fix)** and **3:00 PM (PM Fix)** London local time on London business days.
+   - It is *not* a continuous 24-hour exchange and does not operate on Friday nights or Sundays.
+
+2. **Global 24/5 OTC Spot Gold Market (Implemented Schedule):**
+   - Continuous over-the-counter (OTC) spot gold trading between international bullion banks, liquidity providers, and retail brokers (XAU/USD).
+   - This market operates continuously approximately 24 hours a day from Sunday evening through Friday evening, aligned with London, New York (COMEX), Zurich, and Asian financial centers.
+   - **Implemented Schedule:** Closes Friday at 21:00 London local time and re-opens Sunday at 22:00 London local time.
+
+The schedule in `src/domain/status/data-status-manager.ts` governs this **broader 24/5 Global OTC Spot Gold schedule** using `Europe/London` as the authoritative timezone anchor.
+
+---
+
+## 2. The DST Limitation Resolved
 
 In Phase 2, `isGlobalGoldMarketClosed()` used fixed UTC times:
 - Friday close: 21:00 UTC
