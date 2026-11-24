@@ -5,7 +5,7 @@ import {
   SimulationBlockedInProductionError,
 } from './types';
 
-export { SimulationBlockedInProductionError };
+export { SimulationBlockedInProductionError, EnvironmentIsolationError };
 
 /**
  * Validates data environment classification.
@@ -69,12 +69,17 @@ export function resolveCurrentEnvironment(isSimulated?: boolean): DataEnvironmen
   const appEnv = process.env.APP_ENV || process.env.NODE_ENV;
   const upper = appEnv ? appEnv.toUpperCase() : 'DEVELOPMENT';
   const isServerProduction = upper === 'PRODUCTION' || upper === 'PROD';
+  const isServerStaging = upper === 'STAGING' || upper === 'STAGE';
 
   if (isServerProduction) {
     if (isSimulated) {
       throw new SimulationBlockedInProductionError();
     }
     return 'PRODUCTION';
+  }
+
+  if (isServerStaging) {
+    return isSimulated ? 'SIMULATED' : 'STAGING';
   }
 
   if (isSimulated) {
@@ -125,6 +130,12 @@ export function assertRecordEnvironmentMatch(
   if (expectedEnv === 'PRODUCTION' && record.isSimulated) {
     throw new EnvironmentIsolationError(
       `CRITICAL SECURITY VIOLATION: record in 'PRODUCTION' environment has isSimulated=true`
+    );
+  }
+
+  if (expectedEnv === 'STAGING' && record.isSimulated) {
+    throw new EnvironmentIsolationError(
+      `CRITICAL SECURITY VIOLATION: record in 'STAGING' environment has isSimulated=true`
     );
   }
 }

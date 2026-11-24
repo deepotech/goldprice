@@ -178,8 +178,8 @@ export async function getMarketDisplayPrices(countryCode = 'SA'): Promise<Market
       formattedTimestampAr: formatSaudiDateTime(output.sourceMetadata.sourceTimestamp),
     };
   } catch (err: unknown) {
-    // In PRODUCTION, if real data is unavailable, FAIL OPEN TO UNAVAILABLE (never invent prices)
-    if (currentEnv === 'PRODUCTION') {
+    // In PRODUCTION or STAGING, if real data is unavailable, FAIL OPEN TO UNAVAILABLE (never invent prices)
+    if (currentEnv === 'PRODUCTION' || currentEnv === 'STAGING') {
       const statusInfo = getStatusDisplayInfo('UNAVAILABLE');
       return {
         isAvailable: false,
@@ -198,7 +198,9 @@ export async function getMarketDisplayPrices(countryCode = 'SA'): Promise<Market
         carats: {} as Record<SupportedCarat, CaratDisplayData>,
         sourceProvider: 'NONE',
         formattedTimestampAr: 'غير متوفر',
-        noticeAr: 'بيانات الأسعار المباشرة غير متصلة حالياً بمزود حي في بيئة الإنتاج.',
+        noticeAr: currentEnv === 'PRODUCTION'
+          ? 'بيانات الأسعار المباشرة غير متصلة حالياً بمزود حي في بيئة الإنتاج.'
+          : 'بيانات الأسعار المباشرة غير متصلة حالياً بمزود حي في بيئة التجريب (Staging).',
       };
     }
 

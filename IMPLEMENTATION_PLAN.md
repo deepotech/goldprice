@@ -15,7 +15,8 @@
 [X] PHASE 4.1: Frontend Acceptance, Financial Logic & SEO Audit (مكتمل)
 [X] PHASE 5: Live Data Provider Integration & Production Readiness (مكتمل برمجياً ومعمارياً)
 [X] PHASE 5.1: Final Verification & Infrastructure Readiness (مكتمل — جاهز لبيئة التجريب Staging)
-  ⬇️ [بانتظار توجيه وموافقة المستخدم الصريحة للاعتماد وتزويد بيانات الاعتماد]
+[X] PHASE 5.2: Staging Infrastructure Setup & Real Integration Tests (مكتمل معمارياً واختبارياً — محظور الربط الخارجي لغياب بيانات الاعتماد)
+  ⬇️ [بانتظار توفير بيانات اعتماد قاعدة بيانات Staging وRedis واشتراك المزود من قبل المستخدم]
 [ ] PHASE 6: Production Infrastructure & Real Services Verification (PostgreSQL & Redis Live)
 [ ] PHASE 7: Advanced SEO & Content Expansion
 [ ] PHASE 8: Production Deployment, Monitoring & Alerting
@@ -36,3 +37,4 @@
 | **PHASE 4.1 (تدقيق القبول)** | تدقيق شامل لضريبة ZATCA، حاسبة الزكاة، خريطة الموقع الكنسية، والتحقق البصري للجوال بـ 7 مقاسات شاشات. | **مكتمل** (187 اختباراً ناجحاً) |
 | **PHASE 5 (المزودات والجاهزية)** | التحقق القانوني من تراخيص المزودين، محولات GoldAPI و Metals-API المتينة، خط استيعاب الأسعار الحية الـ 11 مرحلة، مستودعات التخزين الدائمة الـ 5، والتحصين الأمني. | **مكتمل برمجياً واختبارياً** (210 اختبارات ناجحة / جاهز للـ Staging) |
 | **PHASE 5.1 (التحقق والجاهزية)** | التحقق المستقل من Git وبوابات الجودة الخمسة المستقلة وتدقيق التراخيص والمحولات والصلابة. | **مكتمل** (PHASE 5 READY FOR STAGING) |
+| **PHASE 5.2 (تكامل بيئة التجريب)** | معمارية عزل بيئة Staging، فضاء تسمية الكاش `staging:`، وحراس منع المحاكاة، والتحقق الآمن من خط الاستيعاب. | **مكتمل معمارياً واختبارياً** (232 اختباراً ناجحاً / PHASE 5.2 BLOCKED لغياب الخدمات الخارجية) |

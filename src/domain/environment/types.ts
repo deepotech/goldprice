@@ -3,10 +3,11 @@
  * Guarantees zero cross-contamination between production, development, and simulated data.
  */
 
-export type DataEnvironment = 'PRODUCTION' | 'DEVELOPMENT' | 'SIMULATED';
+export type DataEnvironment = 'PRODUCTION' | 'STAGING' | 'DEVELOPMENT' | 'SIMULATED';
 
 export const ALLOWED_DATA_ENVIRONMENTS: readonly DataEnvironment[] = [
   'PRODUCTION',
+  'STAGING',
   'DEVELOPMENT',
   'SIMULATED',
 ] as const;
