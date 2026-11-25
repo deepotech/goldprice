@@ -256,7 +256,19 @@ describe('E. Cache Failure Behavior & Fail-Closed Integrity', () => {
 
   it('E.2 Redis miss or unavailability never fabricates LIVE or zero-valued prices', async () => {
     const prevEnv = process.env.APP_ENV;
+    const prevKeys = {
+      GOLD_API_COM_API_KEY: process.env.GOLD_API_COM_API_KEY,
+      GOLD_API_COM_KEY: process.env.GOLD_API_COM_KEY,
+      GOLDAPI_API_KEY: process.env.GOLDAPI_API_KEY,
+      GOLDAPI_KEY: process.env.GOLDAPI_KEY,
+      METALS_API_KEY: process.env.METALS_API_KEY,
+    };
     process.env.APP_ENV = 'staging';
+    delete process.env.GOLD_API_COM_API_KEY;
+    delete process.env.GOLD_API_COM_KEY;
+    delete process.env.GOLDAPI_API_KEY;
+    delete process.env.GOLDAPI_KEY;
+    delete process.env.METALS_API_KEY;
 
     try {
       const result = await getMarketDisplayPrices('SA');
@@ -267,6 +279,10 @@ describe('E. Cache Failure Behavior & Fail-Closed Integrity', () => {
       expect(result.isSimulated).toBe(false);
     } finally {
       process.env.APP_ENV = prevEnv;
+      for (const [k, v] of Object.entries(prevKeys)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   }, 15000);
 });

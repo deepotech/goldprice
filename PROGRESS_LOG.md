@@ -638,3 +638,30 @@
 
 ### 4. القرار النهائي للمرحلة 5.3.1:
 - **القرار:** **`PHASE 5.3.1 PASSED`** (التكامل الخادمي مكتمل ومختبر بالمحاكاة؛ التخزين التاريخي الدائم في PostgreSQL معطّل ترخيصياً بانتظار التأكيد الكتابي من `gold-api.com`).
+
+
+---
+
+## [2026-11-25] — المرحلة 5.3.2: التحقق الحي المضبوط في بيئة Staging (`gold-api.com`)
+
+### 1. الإجراءات المنجزة:
+- **فحوصات الأمان المسبقة:** تأكيد استثناء `.env` في `.gitignore`، ووجود `GOLD_API_COM_API_KEY` محلياً دون طباعته، وخلو `src/` من أي `NEXT_PUBLIC_*`.
+- **اختبار الاتصال الحي بالمزود (طلبان حيان فقط إجمالاً):**
+  - نجاح استدعاء `GoldApiComProvider` لـ `GET https://api.gold-api.com/price/XAU` بحالة `HTTP 200`، والرمز `XAU` والعملة `USD` والوحدة `troy_ounce`، وسعر مطبّع `3522.5` USD/oz، وحالة `LIVE` و `HEALTHY` بزمن استجابة `431ms`.
+- **اختبار BFF المحلي في Staging (`APP_ENV=staging`):**
+  - نجاح `GET /api/providers/health` (`200 OK`, `gold-api.com: HEALTHY`, بدون تسريب أي أسرار أو ترويسات).
+  - نجاح `GET /api/prices/current?country=SA` (`200 OK`, `status: LIVE`, `provider: gold-api.com`, `currency: SAR`, `price24K: 424.96`, `price21K: 371.84`, `leaksApiKey: false`).
+- **التحقق من بوابة ترخيص التخزين الدائم:** بقاء عدد صفوف `price_snapshots` (`0 → 0`) و `historical_prices` (`0 → 0`) دون أي كتابة دائمة في PostgreSQL.
+
+### 2. الاختبارات وبوابات الجودة:
+- عزل مفاتيح المزوّدين في اختبار `E.2` داخل `tests/phase5_2_4_redis_integration.test.ts` لمنع أي طلبات حية أثناء `npm test`.
+- `npm test`: **22/22 ملفاً — 295/295 اختباراً ناجحاً** (`Exit 0`).
+- `npm run typecheck`: **نجاح (`Exit 0`)**.
+- `npm run lint`: **نجاح (`Exit 0`)**.
+- `npm run build`: **نجاح (`Exit 0` — 21/21 مساراً)**.
+
+### 3. الوثيقة المنشأة:
+- `docs/PHASE_5_3_2_LIVE_STAGING_VERIFICATION.md`
+
+### 4. القرار النهائي للمرحلة 5.3.2:
+- **القرار:** **`PHASE 5.3.2 PASSED`** (تحقق Staging مكتمل بنجاح؛ لا يُعد تفويضاً بالإطلاق الإنتاجي أو تفعيل التخزين التاريخي الدائم قبل استلام التأكيد الكتابي من `gold-api.com`).
