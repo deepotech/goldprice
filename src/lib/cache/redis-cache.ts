@@ -10,6 +10,30 @@ export interface RedisCacheOptions {
   redisUrl?: string;
   client?: RedisClient;
   staleRetentionFactor?: number; // How long to retain stale values (e.g. 10x TTL, default: 10)
+  namespace?: string; // Optional owned namespace enabling scoped clear()
+}
+
+const VALID_NAMESPACE_RE = /^[a-zA-Z0-9._:-]+$/;
+
+export function validateCacheNamespace(namespace: string): string {
+  if (typeof namespace !== 'string') {
+    throw new Error('INVALID_CACHE_NAMESPACE: Namespace must be a non-empty string.');
+  }
+  const trimmed = namespace.trim();
+  if (!trimmed) {
+    throw new Error('INVALID_CACHE_NAMESPACE: Namespace cannot be empty.');
+  }
+  if (trimmed.includes('*') || trimmed.includes('?') || trimmed.includes('[') || trimmed.includes(']')) {
+    throw new Error('INVALID_CACHE_NAMESPACE: Wildcard characters are not permitted in namespace.');
+  }
+  if (!VALID_NAMESPACE_RE.test(trimmed)) {
+    throw new Error('INVALID_CACHE_NAMESPACE: Namespace contains invalid characters.');
+  }
+  const alnumCount = trimmed.replace(/[^a-zA-Z0-9]/g, '').length;
+  if (alnumCount < 2) {
+    throw new Error('INVALID_CACHE_NAMESPACE: Namespace is too broad or lacks identifier characters.');
+  }
+  return trimmed.endsWith(':') ? trimmed : `${trimmed}:`;
 }
 
 export class RedisCacheAdapter implements ISharedCacheAdapter {
@@ -18,9 +42,13 @@ export class RedisCacheAdapter implements ISharedCacheAdapter {
   private inFlightRequests = new Map<string, Promise<unknown>>();
   private staleRetentionFactor: number;
   private isConnected = false;
+  private ownedNamespace: string | null = null;
 
   constructor(options?: RedisCacheOptions) {
     this.staleRetentionFactor = options?.staleRetentionFactor ?? 10;
+    if (options?.namespace !== undefined) {
+      this.ownedNamespace = validateCacheNamespace(options.namespace);
+    }
 
     if (options?.client) {
       this.client = options.client;
@@ -177,16 +205,58 @@ export class RedisCacheAdapter implements ISharedCacheAdapter {
     }
   }
 
-  async clear(): Promise<void> {
-    const client = await this.getClient();
-    if (!client) return;
+  private async scanAndDeletePattern(client: RedisClient, pattern: string): Promise<number> {
+    let cursor = '0';
+    let deletedCount = 0;
+    const batchSize = 100;
 
-    try {
-      await client.flushdb();
-      this.inFlightRequests.clear();
-    } catch {
-      // Ignore
+    do {
+      const [nextCursor, keys] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', batchSize);
+      cursor = nextCursor;
+
+      if (keys.length > 0) {
+        for (let i = 0; i < keys.length; i += batchSize) {
+          const chunk = keys.slice(i, i + batchSize);
+          deletedCount += await client.del(...chunk);
+        }
+      }
+    } while (cursor !== '0');
+
+    return deletedCount;
+  }
+
+  /**
+   * Deletes only primary and stale keys within an explicitly validated namespace.
+   * Uses cursor-based SCAN + batched DEL; never executes KEYS, FLUSHDB, or FLUSHALL.
+   */
+  async clearNamespace(namespace: string): Promise<number> {
+    const prefix = validateCacheNamespace(namespace);
+    const client = await this.getClient();
+    if (!client) return 0;
+
+    const primaryDeleted = await this.scanAndDeletePattern(client, `${prefix}*`);
+    const staleDeleted = await this.scanAndDeletePattern(client, `stale:${prefix}*`);
+
+    for (const key of this.inFlightRequests.keys()) {
+      if (key.startsWith(prefix)) {
+        this.inFlightRequests.delete(key);
+      }
     }
+
+    return primaryDeleted + staleDeleted;
+  }
+
+  /**
+   * Scoped clear: delegates to clearNamespace when an owned namespace was configured.
+   * Refuses database-wide clearing on shared Redis instances.
+   */
+  async clear(): Promise<void> {
+    if (!this.ownedNamespace) {
+      throw new Error(
+        'UNSAFE_REDIS_CLEAR_DISABLED: Generic clear() is disabled on shared Redis without a validated owned namespace. Use clearNamespace(namespace) instead.'
+      );
+    }
+    await this.clearNamespace(this.ownedNamespace);
   }
 
   async has(key: string): Promise<boolean> {

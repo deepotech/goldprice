@@ -446,3 +446,131 @@
   (اكتملت المعمارية البرمجية وعزل بيئة Staging واختبارات الأمان بنسبة 100%، بينما تعذر الربط الفعلي للخدمات الحية لعدم تزويد بيانات الاعتماد وقواعد البيانات السحابية من قبل مالك المنصة).
 - **تأكيد قاطع: لم يتم نشر أي كود إلى الإنتاج، لم يتم تفعيل أي تسعير حي عام، ولم يتم البدء في المرحلة السادسة (PHASE 6).**
 - التوقف التام بانتظار توجيهات وموافقة المستخدم الصريحة.
+
+
+---
+
+## [2026-11-25] — المرحلة 5.2.1 / 5.2.2: تأمين بيئة قاعدة البيانات وتطبيق المهاجرة الأولى على Staging
+
+### 1. أحداث الأمان والاحتواء (5.2 Security Incident Containment)
+- **حادثة أمنية:** اكتُشفت بيانات اعتماد قاعدة بيانات Supabase مكشوفة في مخرجات المحادثة. تم التوقف الفوري وتطبيق بروتوكول الاحتواء.
+- **المعالجة الفورية:** تم التحقق من أن `.env` مُدرج في `.gitignore`، وأن لا بيانات اعتماد مُسجّلة في تاريخ Git. أكد المستخدم التناوب اليدوي لكلمة المرور في لوحة Supabase.
+- **الاتصال المتحقق بعد الإصلاح:** تم اكتشاف أن المضيف المباشر (`db.opgarneuzabegfircgqc.supabase.co`) يُحلَّل إلى IPv6 فقط ولا يمكن الوصول إليه. تم التبديل إلى نقطة نهاية Supabase Connection Pooler بـ IPv4:
+  - `DATABASE_URL`: Transaction Pooler — `aws-1-eu-west-1.pooler.supabase.com:6543`
+  - `DIRECT_URL`: Session Pooler — `aws-1-eu-west-1.pooler.supabase.com:5432`
+
+### 2. التدقيق قبل المهاجرة (PHASE 5.2.1 Pre-Migration Audit — Read-Only)
+- تم التحقق من هوية مشروع Supabase: `opgarneuzabegfircgqc`، PostgreSQL 17.12، منطقة AWS eu-west-1.
+- قاعدة البيانات نظيفة تماماً: 0 جداول في `public`، لا `_prisma_migrations`، لا بيانات.
+- لا تعارضات مع الجداول المستهدفة. مهاجرة واحدة معلقة.
+- الملف المُنشأ: `docs/PHASE_5_2_1_PRE_MIGRATION_AUDIT.md`
+- **التوصية:** READY FOR MIGRATION REVIEW.
+
+### 3. تطبيق المهاجرة (PHASE 5.2.2 — بعد الحصول على الموافقة الصريحة)
+- **الفحوصات المسبقة:** 9/9 اجتازت (APP_ENV=staging، مرجع المشروع، الـ checksum، قاعدة بيانات نظيفة، مهاجرة واحدة معلقة).
+- **SHA-256 للمهاجرة:** `905ee59e502d7028b205f63d44c48a051a4f0dd276cca487c7c99c5ac85ffc64`
+- **الأمر المُنفَّذ:** `npx prisma migrate deploy` — Exit Code: `0`
+- **المهاجرة المُطبَّقة:** `20261122000000_init_persistent_infrastructure`
+- **نتيجة `prisma migrate status` بعد التطبيق:** `Database schema is up to date!` — Exit Code: `0`
+
+### 4. التحقق بعد المهاجرة (Read-Only)
+- ✅ 5 جداول تطبيقية موجودة (`price_snapshots`, `historical_prices`, `provider_health`, `anomaly_events`, `ingestion_batches`)
+- ✅ Checksum قاعدة البيانات مطابق للملف المحلي تماماً
+- ✅ 19 فهرساً وقيداً فريداً موجودة ومتطابقة مع تعريف Prisma
+- ✅ جميع الأنواع المالية `numeric` بدقة صريحة (بلا `float` أو `double precision`)
+- ✅ لا جداول غير متوقعة
+- ✅ جميع استعلامات `SELECT` القراءة فقط نجحت
+
+### 5. الوثائق المُنشأة:
+- `docs/PHASE_5_2_1_PRE_MIGRATION_AUDIT.md`
+- `docs/PHASE_5_2_2_STAGING_MIGRATION_REPORT.md`
+
+### 6. القرار النهائي للمرحلة 5.2.2:
+- **القرار:** **`PHASE 5.2.2 COMPLETE — STAGING DATABASE SCHEMA INITIALIZED`**
+- قاعدة بيانات Staging (`opgarneuzabegfircgqc`) مُهيَّأة بالمخطط الكامل وجاهزة.
+- **تأكيد قاطع:** لم تُنفَّذ مهاجرات ثانية. لم يبدأ تكامل Redis أو المزودين. لم تبدأ المرحلة السادسة. التوقف التام بانتظار موافقة صريحة.
+
+
+---
+
+## [2026-11-25] — المرحلة 5.2.3: اختبارات التكامل الحقيقية مع قاعدة بيانات PostgreSQL (Staging)
+
+### 1. الإجراءات المنجزة:
+1. **اختبار المستودعات الخمسة الفعلية أمام Supabase Staging (PostgreSQL 17.12):**
+   - `PrismaPriceSnapshotRepository`، `PrismaPriceHistoryRepository`، `PrismaProviderHealthRepository`، `PrismaAnomalyAuditRepository`، و `PrismaIngestionBatchRepository`.
+   - التحقق من الإنشاء، القراءة، الفلترة، التحديث عبر `upsert`، دقة `Prisma.Decimal` / `NUMERIC(12,4)` و `NUMERIC(14,6)` بلا أي انحراف عشري، القيود الفريدة، وحفظ/استرجاع النصوص العربية وبيانات JSONB.
+2. **اختبار المعاملات والعزل الأمني:**
+   - التحقق من Commit الذري في `saveBatch` ومن Rollback الكامل عند فشل `$transaction` دون ترك أي سجلات جزئية.
+   - التحقق من تنفيذ عمليات `upsert` المتزامنة عبر Transaction Pooler (منفذ 6543).
+   - التحقق من رفض محاولات حفظ `isSimulated=true` داخل `STAGING` على مستوى المستودع (`EnvironmentIsolationError`).
+3. **تنظيف بيانات الاختبار والتحقق النهائي:**
+   - إزالة كافة سجلات الاختبار (`TEST-523-*`) والتحقق من أن جميع الجداول الخمسة تحتوي على `0` صفوف بعد انتهاء الاختبارات.
+4. **بوابات الجودة الستة:**
+   - `npm test`: **262/262 اختباراً ناجحاً** عبر 19 ملفاً (`138 UNIT` + `91 MOCK_INTEGRATION` + `3 END_TO_END_STAGING` + `30 REAL_POSTGRESQL_INTEGRATION`) — Exit Code `0`.
+   - `npm run typecheck`: 0 أخطاء — Exit Code `0`.
+   - `npm run lint`: `✔ No ESLint warnings or errors` — Exit Code `0`.
+   - `npx prisma validate`: صالح — Exit Code `0`.
+   - `npx prisma migrate status`: `Database schema is up to date!` — Exit Code `0`.
+   - `npm run build`: نجاح بناء الـ 21 مساراً — Exit Code `0`.
+
+### 2. الوثيقة المنشأة:
+- `docs/PHASE_5_2_3_POSTGRESQL_INTEGRATION_REPORT.md`
+- ملف الاختبارات: `tests/phase5_2_3_postgresql_integration.test.ts`
+
+### 3. القرار النهائي للمرحلة 5.2.3:
+- **القرار:** **`PHASE 5.2.3 COMPLETE — REAL POSTGRESQL INTEGRATION VERIFIED`**
+- **تأكيد قاطع:** لم تُنفَّذ مهاجرات جديدة، ولم يبدأ تكامل Redis أو المزودين الحقيقيين أو المرحلة السادسة. التوقف بانتظار الموافقة الصريحة.
+
+
+---
+
+## [2026-11-25] — المرحلة 5.2.4: اختبارات التكامل الحقيقية مع Upstash Redis (Staging)
+
+### 1. الإجراءات المنجزة:
+1. **الفحص المسبق والتحقق من البروتوكول:**
+   - التحقق من أن `RedisCacheAdapter` في `src/lib/cache/redis-cache.ts` يعتمد على `ioredis` عبر TCP/TLS (`rediss://`) ويعمل مباشرة مع Upstash على المنفذ `6379` دون الحاجة لتعديل كود التطبيق.
+   - الإبقاء على `CACHE_DRIVER=memory` كإعداد افتراضي في `.env`.
+2. **اختبارات التكامل الحقيقية أمام Upstash Redis (`tests/phase5_2_4_redis_integration.test.ts`):**
+   - **الاتصال ومعالجة الأخطاء:** `PING`/`PONG` عبر TLS، معالجة انقطاع الاتصال وفشل المصادقة بأمان دون كشف بيانات الاعتماد.
+   - **العمليات الأساسية والدقة العشرية:** `SET`/`GET`، تسلسل JSON، حفظ الأرقام العشرية (`2700.1234`, `3.750001`)، الكتابة الفوقية، والحذف.
+   - **TTL والنسخ الاحتياطية:** التحقق من انتهاء الصلاحية بعد `2s` واسترجاع النسخة الاحتياطية عبر `getStale` مع `isStale: true`.
+   - **عزل البيئات والفشل الآمن:** التحقق من عزل مفاتيح `DEVELOPMENT`/`STAGING`/`SIMULATED`/`PRODUCTION`، ومعالجة JSON التالف، وفشل `getMarketDisplayPrices('SA')` بأمان إلى `UNAVAILABLE`.
+   - **التزامن واختيار المحرك:** 6 عمليات متزامنة بلا تداخل، وتجميع `getOrFetch` (Single-Flight)، والتحقق من `getCacheAdapter()` لكلا المحركين.
+3. **التنظيف والتحقق النهائي:**
+   - حذف مفاتيح الاختبار المحددة فقط (`staging:gold:phase5_2_4:*`) والتحقق عبر `SCAN` من بقاء `0` مفاتيح اختبار.
+4. **بوابات الجودة الستة:**
+   - `npm test`: **277/277 اختباراً ناجحاً** عبر 20 ملفاً (`138 UNIT` + `91 MOCK_INTEGRATION` + `3 END_TO_END_STAGING` + `30 REAL_POSTGRESQL_INTEGRATION` + `15 REAL_REDIS_INTEGRATION`) — Exit Code `0`.
+   - `npm run typecheck`, `npm run lint`, `npx prisma validate`, `npx prisma migrate status`, `npm run build`: جميعها نجحت بـ Exit Code `0`.
+
+### 2. الوثائق المُنشأة والمحدّثة:
+- `docs/PHASE_5_2_4_REDIS_INTEGRATION_REPORT.md`
+- `tests/phase5_2_4_redis_integration.test.ts`
+
+### 3. القرار النهائي للمرحلة 5.2.4:
+- **القرار:** **`PHASE 5.2.4 PASSED`**
+- Upstash Redis جاهز للاستخدام في بيئة Staging. لم يبدأ تفعيل المزودين الحقيقيين أو المرحلة السادسة.
+
+
+---
+
+## [2026-11-25] — المرحلة 5.2.5: تأمين مسح Redis، مراجعة سلامة الاختبارات، والاعتماد المحلي على Git
+
+### 1. الإجراءات المنجزة:
+1. **إصلاح ثغرة مسح Redis العام (`src/lib/cache/redis-cache.ts`):**
+   - إزالة `flushdb()` تماماً واستبدالها بمسح محصور بنطاق مسمى (`clearNamespace`) عبر `SCAN` بالـ cursor و `DEL` على دفعات لكل من المفاتيح الأساسية ومفاتيح `stale:`.
+   - إضافة التحقق الصارم `validateCacheNamespace` لرفض النطاقات الفارغة أو التي تحتوي على محارف البدل (`*`, `?`, `[`, `]`).
+   - تعطيل `clear()` العام ما لم يُمرر `options.namespace` صالح عند الإنشاء.
+2. **اختبارات المسح المحصور أمام Upstash الفعلي (`tests/phase5_2_5_redis_scoped_clear.test.ts`):**
+   - نجاح 3 اختبارات حقيقية تؤكد حذف مفاتيح النطاق المستهدف فقط (الأساسية و `stale:`)، وبقاء مفاتيح Sentinel ومفاتيح التطبيق الأخرى سليمة، وعدم استدعاء `flushdb`/`flushall` إطلاقاً، وبقاء `0` مفاتيح متبقية بعد التنظيف.
+3. **مراجعة سلامة اختبارات المرحلة 5.2.4 وتدقيق الأسرار:**
+   - توثيق سبب فشل `E.2` الأولي وتصحيحه دون إضعاف أي تأكيدات.
+   - التحقق من خلو كافة الملفات المراد حفظها من أي أسرار أو كلمات مرور أو رموز وصول، وبقاء `.env` مستثنى في `.gitignore`.
+4. **بوابات الجودة الستة:**
+   - `npm test`: **280/280 اختباراً ناجحاً** عبر 21 ملفاً (`138 UNIT` + `91 MOCK_INTEGRATION` + `3 END_TO_END_STAGING` + `30 REAL_POSTGRESQL_INTEGRATION` + `18 REAL_REDIS_INTEGRATION`) — Exit Code `0`.
+   - `npm run typecheck`, `npm run lint`, `npx prisma validate`, `npx prisma migrate status`, `npm run build`: جميعها نجحت بـ Exit Code `0`.
+
+### 2. الوثيقة المنشأة:
+- `docs/PHASE_5_2_5_REDIS_SAFETY_AND_GIT_FINALIZATION_REPORT.md`
+
+### 3. القرار النهائي للمرحلة 5.2.5:
+- **القرار:** **`PHASE 5.2.5 PASSED`**
