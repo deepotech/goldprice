@@ -54,17 +54,20 @@ describe('Task 10 — API Endpoints Suite', () => {
       expect(res.status).toBe(200);
       expect(json.success).toBe(true);
       expect(Array.isArray(json.providers)).toBe(true);
-      expect(json.providers.length).toBe(2);
+      expect(json.providers.length).toBe(3);
 
       const providerNames = json.providers.map((p: any) => p.providerName);
+      expect(providerNames).toContain('gold-api.com');
       expect(providerNames).toContain('GoldAPI.io');
       expect(providerNames).toContain('Metals-API');
 
       // Crucial: no secret keys or sensitive tokens exposed
       const serialized = JSON.stringify(json);
+      expect(serialized).not.toContain('GOLD_API_COM_API_KEY');
       expect(serialized).not.toContain('GOLDAPI_KEY');
       expect(serialized).not.toContain('METALS_API_KEY');
       expect(serialized).not.toContain('access_token');
+      expect(serialized).not.toContain('x-api-key');
     });
   });
 

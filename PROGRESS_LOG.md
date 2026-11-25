@@ -613,3 +613,28 @@
 
 ### 3. القرار النهائي للمرحلة 5.3.0.1:
 - **القرار:** **`PHASE 5.3.0.1 PASSED`** (اكتمل البحث؛ بانتظار التأكيدات الكتابية والموافقة الصريحة قبل الشراء أو بدء Phase 5.3.1).
+
+
+---
+
+## [2026-11-25] — المرحلة 5.3.1: تكامل المزود الأساسي `gold-api.com` (Mocked Verification)
+
+### 1. الإجراءات المنجزة:
+- مراجعة التوثيق الرسمي لـ `gold-api.com` (`GET https://api.gold-api.com/price/XAU` والمصادقة عبر ترويسة `x-api-key`).
+- إنشاء المحول الخادمي `src/providers/gold-api-com.provider.ts` (`GoldApiComProvider`) ومخطط التحقق `goldApiComResponseSchema` في `src/providers/schemas.ts`.
+- اعتماد متغير البيئة الخادمي `GOLD_API_COM_API_KEY` (مع دعم `GOLD_API_COM_KEY`) وإضافة عنصر نائب في `.env.example` فقط دون أي أسرار.
+- ربط `GoldApiComProvider` كمزود أساسي في `PricingService` و`LivePriceIngestionService` و`/api/providers/health` مع الإبقاء على `GoldAPIProvider` (`goldapi.io`) منفصلاً.
+- تفعيل **بوابة ترخيص التخزين التاريخي** (`allowsPermanentStorage = false`): إيقاف الحفظ الدائم في PostgreSQL (`saveSnapshot` / `saveRecord`) لمزود `gold-api.com` مع إبقاء الكاش التشغيلي المؤقت (60 ثانية).
+
+### 2. الاختبارات والفحوصات الآلية (بدون طلبات API حية):
+- إنشاء `tests/phase5_3_1_gold_api_com_integration.test.ts` (15 اختباراً بمحاكاة HTTP).
+- `npm test`: **22/22 ملفاً — 295/295 اختباراً ناجحاً** (`Exit 0`).
+- `npm run typecheck`: **نجاح (`Exit 0`)**.
+- `npm run lint`: **نجاح (`Exit 0`)**.
+- `npm run build`: **نجاح (`Exit 0` — 21/21 مساراً)**.
+
+### 3. الوثيقة المنشأة:
+- `docs/PHASE_5_3_1_GOLD_API_INTEGRATION_REPORT.md`
+
+### 4. القرار النهائي للمرحلة 5.3.1:
+- **القرار:** **`PHASE 5.3.1 PASSED`** (التكامل الخادمي مكتمل ومختبر بالمحاكاة؛ التخزين التاريخي الدائم في PostgreSQL معطّل ترخيصياً بانتظار التأكيد الكتابي من `gold-api.com`).

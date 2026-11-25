@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { GoldApiComProvider } from '@/providers/gold-api-com.provider';
 import { GoldAPIProvider } from '@/providers/gold-api.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
 import { getProviderHealthRepository } from '@/domain/monitoring/provider-health-factory';
@@ -16,10 +17,12 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
       const { searchParams } = new URL(request.url);
       validateSimulationParam(searchParams.get('simulate'));
     }
+    const goldApiCom = new GoldApiComProvider();
     const goldApi = new GoldAPIProvider();
     const metalsApi = new MetalsAPIProvider();
 
-    const [goldHealth, metalsHealth] = await Promise.all([
+    const [goldApiComHealth, goldHealth, metalsHealth] = await Promise.all([
+      goldApiCom.checkHealth(),
       goldApi.checkHealth(),
       metalsApi.checkHealth(),
     ]);
@@ -29,30 +32,21 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
 
     // Persist provider health observations
     try {
-      await Promise.all([
-        healthRepo.recordHealth({
-          provider: goldHealth.providerName,
-          status: goldHealth.isConfigured ? 'READY' : 'NOT_CONFIGURED',
-          isConfigured: goldHealth.isConfigured,
-          isAvailable: goldHealth.isAvailable,
-          lastSuccessfulRequestAt: goldHealth.lastSuccessfulSync,
-          consecutiveFailures: goldHealth.consecutiveFailures,
-          lastLatencyMs: goldHealth.lastLatencyMs,
-          environment,
-          checkedAt: goldHealth.lastCheckedAt,
-        }),
-        healthRepo.recordHealth({
-          provider: metalsHealth.providerName,
-          status: metalsHealth.isConfigured ? 'READY' : 'NOT_CONFIGURED',
-          isConfigured: metalsHealth.isConfigured,
-          isAvailable: metalsHealth.isAvailable,
-          lastSuccessfulRequestAt: metalsHealth.lastSuccessfulSync,
-          consecutiveFailures: metalsHealth.consecutiveFailures,
-          lastLatencyMs: metalsHealth.lastLatencyMs,
-          environment,
-          checkedAt: metalsHealth.lastCheckedAt,
-        }),
-      ]);
+      await Promise.all(
+        [goldApiComHealth, goldHealth, metalsHealth].map((h) =>
+          healthRepo.recordHealth({
+            provider: h.providerName,
+            status: h.isConfigured ? 'READY' : 'NOT_CONFIGURED',
+            isConfigured: h.isConfigured,
+            isAvailable: h.isAvailable,
+            lastSuccessfulRequestAt: h.lastSuccessfulSync,
+            consecutiveFailures: h.consecutiveFailures,
+            lastLatencyMs: h.lastLatencyMs,
+            environment,
+            checkedAt: h.lastCheckedAt,
+          })
+        )
+      );
     } catch {
       // Persistence error in health probe is logged but does not block diagnostic response
     }
@@ -61,30 +55,17 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
       success: true,
       timestamp: new Date().toISOString(),
       environment,
-      providers: [
-        {
-          providerName: goldHealth.providerName,
-          isConfigured: goldHealth.isConfigured,
-          isAvailable: goldHealth.isAvailable,
-          healthState: goldHealth.healthState,
-          lastCheckedAt: goldHealth.lastCheckedAt,
-          lastSuccessfulSync: goldHealth.lastSuccessfulSync,
-          consecutiveFailures: goldHealth.consecutiveFailures,
-          lastLatencyMs: goldHealth.lastLatencyMs,
-          status: goldHealth.healthState,
-        },
-        {
-          providerName: metalsHealth.providerName,
-          isConfigured: metalsHealth.isConfigured,
-          isAvailable: metalsHealth.isAvailable,
-          healthState: metalsHealth.healthState,
-          lastCheckedAt: metalsHealth.lastCheckedAt,
-          lastSuccessfulSync: metalsHealth.lastSuccessfulSync,
-          consecutiveFailures: metalsHealth.consecutiveFailures,
-          lastLatencyMs: metalsHealth.lastLatencyMs,
-          status: metalsHealth.healthState,
-        },
-      ],
+      providers: [goldApiComHealth, goldHealth, metalsHealth].map((h) => ({
+        providerName: h.providerName,
+        isConfigured: h.isConfigured,
+        isAvailable: h.isAvailable,
+        healthState: h.healthState,
+        lastCheckedAt: h.lastCheckedAt,
+        lastSuccessfulSync: h.lastSuccessfulSync,
+        consecutiveFailures: h.consecutiveFailures,
+        lastLatencyMs: h.lastLatencyMs,
+        status: h.healthState,
+      })),
     });
   } catch (error: unknown) {
     if (error instanceof SimulationBlockedInProductionError) {

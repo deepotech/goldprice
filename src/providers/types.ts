@@ -60,6 +60,11 @@ export type HttpFetchFn = (input: RequestInfo | URL, init?: RequestInit) => Prom
 export interface IGoldPriceProvider {
   readonly providerName: string;
   readonly isConfigured: boolean;
+  /**
+   * Indicates whether persistent PostgreSQL historical storage is legally
+   * permitted for observations from this provider. Defaults to true if omitted.
+   */
+  readonly allowsPermanentStorage?: boolean;
 
   /**
    * Fetches the latest spot price in USD

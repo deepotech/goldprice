@@ -7,7 +7,7 @@
 import { COUNTRIES, SupportedCountryCode } from '@/config/countries.config';
 import { ISharedCacheAdapter } from '@/lib/cache/types';
 import { getCacheAdapter } from '@/lib/cache/cache-factory';
-import { GoldAPIProvider } from '@/providers/gold-api.provider';
+import { GoldApiComProvider } from '@/providers/gold-api-com.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
 import { IGoldPriceProvider, ProviderFetchResult } from '@/providers/types';
 import { validateCandidateTick, LastKnownValidTick } from '@/domain/validation/data-validator';
@@ -66,7 +66,7 @@ export class PricingService {
     anomalyRepository?: IAnomalyAuditRepository;
     providerHealthRepository?: IProviderHealthRepository;
   }) {
-    this.primaryProvider = options?.primaryProvider ?? new GoldAPIProvider();
+    this.primaryProvider = options?.primaryProvider ?? new GoldApiComProvider();
     this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
     this.cache = options?.cacheAdapter ?? getCacheAdapter();
     this.historyRepo = options?.historyRepository ?? getPriceHistoryRepository();
@@ -296,53 +296,60 @@ export class PricingService {
       providerName: fetchResult.providerName,
     };
 
-    // 11. Persist Price Snapshot
-    try {
-      await this.snapshotRepo.saveSnapshot({
-        market: countryCode,
-        currency: calculatedPrices.currency,
-        spotPriceUSD: validation.validatedSpotUSD!,
-        usdToCurrencyRate: rateToUSD,
-        price24K: calculatedPrices.carats[24].displayPricePerGram,
-        price22K: calculatedPrices.carats[22].displayPricePerGram,
-        price21K: calculatedPrices.carats[21].displayPricePerGram,
-        price18K: calculatedPrices.carats[18].displayPricePerGram,
-        price14K: calculatedPrices.carats[14].displayPricePerGram,
-        priceOunceLocal: calculatedPrices.pricePerTroyOunceSAR.display,
-        sourceProvider: fetchResult.providerName,
-        sourceTimestamp: validation.sourceTimestampISO!,
-        retrievedAt: validation.retrievalTimestampISO!,
-        validatedAt: new Date().toISOString(),
-        dataStatus: freshnessStatus,
-        environment,
-        isSimulated: false,
-        validationMetadata: {
-          anomalyDetected: anomalyReport.isAnomaly,
-          anomalySeverity: anomalyReport.isAnomaly ? anomalyReport.status : 'NONE',
-          isFallback,
-        },
-      });
-    } catch {
-      // Snapshot persistence failure should not block price calculation delivery
-    }
+    // 11. Persist Price Snapshot & History (Gated by provider historical storage licensing)
+    const activeProvider = isFallback ? this.backupProvider : this.primaryProvider;
+    const allowsPermanentStorage =
+      activeProvider.allowsPermanentStorage !== false &&
+      fetchResult.providerName !== 'gold-api.com';
 
-    // 12. Persist to History Repository
-    for (const carat of [24, 22, 21, 18, 14] as const) {
-      const caratData = calculatedPrices.carats[carat];
-      await this.historyRepo.saveRecord({
-        countryCode,
-        carat,
-        pricePerGram: caratData.displayPricePerGram,
-        currency: calculatedPrices.currency,
-        spotPriceUSD: validation.validatedSpotUSD!,
-        exchangeRateToUSD: rateToUSD,
-        provider: fetchResult.providerName,
-        sourceTimestamp: validation.sourceTimestampISO!,
-        retrievalTimestamp: validation.retrievalTimestampISO!,
-        validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
-        environment,
-        isSimulated: false,
-      });
+    if (allowsPermanentStorage) {
+      try {
+        await this.snapshotRepo.saveSnapshot({
+          market: countryCode,
+          currency: calculatedPrices.currency,
+          spotPriceUSD: validation.validatedSpotUSD!,
+          usdToCurrencyRate: rateToUSD,
+          price24K: calculatedPrices.carats[24].displayPricePerGram,
+          price22K: calculatedPrices.carats[22].displayPricePerGram,
+          price21K: calculatedPrices.carats[21].displayPricePerGram,
+          price18K: calculatedPrices.carats[18].displayPricePerGram,
+          price14K: calculatedPrices.carats[14].displayPricePerGram,
+          priceOunceLocal: calculatedPrices.pricePerTroyOunceSAR.display,
+          sourceProvider: fetchResult.providerName,
+          sourceTimestamp: validation.sourceTimestampISO!,
+          retrievedAt: validation.retrievalTimestampISO!,
+          validatedAt: new Date().toISOString(),
+          dataStatus: freshnessStatus,
+          environment,
+          isSimulated: false,
+          validationMetadata: {
+            anomalyDetected: anomalyReport.isAnomaly,
+            anomalySeverity: anomalyReport.isAnomaly ? anomalyReport.status : 'NONE',
+            isFallback,
+          },
+        });
+      } catch {
+        // Snapshot persistence failure should not block price calculation delivery
+      }
+
+      // 12. Persist to History Repository
+      for (const carat of [24, 22, 21, 18, 14] as const) {
+        const caratData = calculatedPrices.carats[carat];
+        await this.historyRepo.saveRecord({
+          countryCode,
+          carat,
+          pricePerGram: caratData.displayPricePerGram,
+          currency: calculatedPrices.currency,
+          spotPriceUSD: validation.validatedSpotUSD!,
+          exchangeRateToUSD: rateToUSD,
+          provider: fetchResult.providerName,
+          sourceTimestamp: validation.sourceTimestampISO!,
+          retrievalTimestamp: validation.retrievalTimestampISO!,
+          validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
+          environment,
+          isSimulated: false,
+        });
+      }
     }
 
     return {

@@ -18,7 +18,7 @@
 import { COUNTRIES, SupportedCountryCode } from '@/config/countries.config';
 import { ISharedCacheAdapter } from '@/lib/cache/types';
 import { getCacheAdapter } from '@/lib/cache/cache-factory';
-import { GoldAPIProvider } from '@/providers/gold-api.provider';
+import { GoldApiComProvider } from '@/providers/gold-api-com.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
 import { IGoldPriceProvider, ProviderFetchResult } from '@/providers/types';
 import { validateCandidateTick, measureProviderDiscrepancy, LastKnownValidTick } from '@/domain/validation/data-validator';
@@ -88,7 +88,7 @@ export class LivePriceIngestionService {
     anomalyRepository?: IAnomalyAuditRepository;
     providerHealthRepository?: IProviderHealthRepository;
   }) {
-    this.primaryProvider = options?.primaryProvider ?? new GoldAPIProvider();
+    this.primaryProvider = options?.primaryProvider ?? new GoldApiComProvider();
     this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
     this.cache = options?.cacheAdapter ?? getCacheAdapter();
     this.historyRepo = options?.historyRepository ?? getPriceHistoryRepository();
@@ -369,54 +369,61 @@ export class LivePriceIngestionService {
       isSimulated: false,
     });
 
-    // ─── 8. PERSIST ACCEPTED OBSERVATIONS (Step 9) ───────────────────────────
-    // A. Snapshot Persistence
-    await this.snapshotRepo.saveSnapshot({
-      market: countryCode,
-      currency: calculatedPrices.currency,
-      spotPriceUSD: validation.validatedSpotUSD!,
-      usdToCurrencyRate: rateToUSD,
-      price24K: calculatedPrices.carats[24].displayPricePerGram,
-      price22K: calculatedPrices.carats[22].displayPricePerGram,
-      price21K: calculatedPrices.carats[21].displayPricePerGram,
-      price18K: calculatedPrices.carats[18].displayPricePerGram,
-      price14K: calculatedPrices.carats[14].displayPricePerGram,
-      priceOunceLocal: calculatedPrices.pricePerTroyOunceSAR.display,
-      sourceProvider: candidateResult.providerName,
-      sourceTimestamp: validation.sourceTimestampISO!,
-      retrievedAt: validation.retrievalTimestampISO!,
-      validatedAt: ingestionTime,
-      dataStatus: freshnessStatus,
-      environment,
-      isSimulated: false,
-      validationMetadata: {
-        anomalyDetected: anomalyReport.isAnomaly,
-        anomalySeverity: anomalyReport.isAnomaly ? anomalyReport.status : 'NONE',
-        isFallback: fallbackUsed,
-      },
-    });
-
-    // B. Historical Granular Carat Persistence
+    // ─── 8. PERSIST ACCEPTED OBSERVATIONS (Step 9 - Licensing Gated) ─────────
+    const activeProvider = fallbackUsed ? this.backupProvider : this.primaryProvider;
+    const allowsPermanentStorage =
+      activeProvider.allowsPermanentStorage !== false &&
+      candidateResult.providerName !== 'gold-api.com';
     const carats = [24, 22, 21, 18, 14] as const;
-    for (const carat of carats) {
-      const caratData = calculatedPrices.carats[carat];
-      await this.historyRepo.saveRecord({
-        countryCode,
-        carat,
-        pricePerGram: caratData.displayPricePerGram,
+
+    if (allowsPermanentStorage) {
+      // A. Snapshot Persistence
+      await this.snapshotRepo.saveSnapshot({
+        market: countryCode,
         currency: calculatedPrices.currency,
         spotPriceUSD: validation.validatedSpotUSD!,
-        exchangeRateToUSD: rateToUSD,
-        provider: candidateResult.providerName,
+        usdToCurrencyRate: rateToUSD,
+        price24K: calculatedPrices.carats[24].displayPricePerGram,
+        price22K: calculatedPrices.carats[22].displayPricePerGram,
+        price21K: calculatedPrices.carats[21].displayPricePerGram,
+        price18K: calculatedPrices.carats[18].displayPricePerGram,
+        price14K: calculatedPrices.carats[14].displayPricePerGram,
+        priceOunceLocal: calculatedPrices.pricePerTroyOunceSAR.display,
+        sourceProvider: candidateResult.providerName,
         sourceTimestamp: validation.sourceTimestampISO!,
-        retrievalTimestamp: validation.retrievalTimestampISO!,
-        validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
+        retrievedAt: validation.retrievalTimestampISO!,
+        validatedAt: ingestionTime,
+        dataStatus: freshnessStatus,
         environment,
         isSimulated: false,
+        validationMetadata: {
+          anomalyDetected: anomalyReport.isAnomaly,
+          anomalySeverity: anomalyReport.isAnomaly ? anomalyReport.status : 'NONE',
+          isFallback: fallbackUsed,
+        },
       });
+
+      // B. Historical Granular Carat Persistence
+      for (const carat of carats) {
+        const caratData = calculatedPrices.carats[carat];
+        await this.historyRepo.saveRecord({
+          countryCode,
+          carat,
+          pricePerGram: caratData.displayPricePerGram,
+          currency: calculatedPrices.currency,
+          spotPriceUSD: validation.validatedSpotUSD!,
+          exchangeRateToUSD: rateToUSD,
+          provider: candidateResult.providerName,
+          sourceTimestamp: validation.sourceTimestampISO!,
+          retrievalTimestamp: validation.retrievalTimestampISO!,
+          validationStatus: anomalyReport.isAnomaly ? 'ANOMALY_FLAGGED' : 'VALIDATED',
+          environment,
+          isSimulated: false,
+        });
+      }
     }
 
-    // C. Ingestion Batch Persistence
+    // C. Ingestion Batch Persistence (operational audit metadata)
     await this.batchRepo.recordBatch({
       batchId,
       provider: candidateResult.providerName,
@@ -426,7 +433,7 @@ export class LivePriceIngestionService {
       environment,
       isSimulated: false,
       status: 'SUCCESS',
-      recordCount: carats.length,
+      recordCount: allowsPermanentStorage ? carats.length : 0,
     });
 
     // ─── 9. UPDATE CACHE (Step 10 - ONLY AFTER ACCEPTANCE) ───────────────────
@@ -452,7 +459,7 @@ export class LivePriceIngestionService {
       sourceObservationTime: validation.sourceTimestampISO,
       ingestionTime,
       lastValidMarketObservation: validation.sourceTimestampISO,
-      recordCount: carats.length,
+      recordCount: allowsPermanentStorage ? carats.length : 0,
       anomalyReport: anomalyReport.isAnomaly ? anomalyReport : undefined,
     };
   }

@@ -55,3 +55,19 @@ export const metalsApiResponseSchema = z.object({
 });
 
 export type MetalsApiResponse = z.infer<typeof metalsApiResponseSchema>;
+
+/**
+ * gold-api.com Payload Validation Schema (GET https://api.gold-api.com/price/XAU)
+ * Distinct from goldapi.io.
+ */
+export const goldApiComResponseSchema = z.object({
+  symbol: z.string().min(1, { message: 'Symbol is required' }),
+  currency: z.string().min(1, { message: 'Currency is required' }),
+  price: z.number().positive({ message: 'Spot price must be a positive number' }).finite(),
+  updatedAt: z.string().min(1, { message: 'updatedAt timestamp is required' }),
+  name: z.string().optional(),
+  currencySymbol: z.string().optional(),
+  exchangeRate: z.number().positive().finite().optional(),
+});
+
+export type GoldApiComResponse = z.infer<typeof goldApiComResponseSchema>;
