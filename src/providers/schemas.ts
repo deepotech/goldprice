@@ -71,3 +71,29 @@ export const goldApiComResponseSchema = z.object({
 });
 
 export type GoldApiComResponse = z.infer<typeof goldApiComResponseSchema>;
+
+/**
+ * ExchangeRate-API Open Access Payload Validation Schema
+ * Endpoint: https://open.er-api.com/v6/latest/USD
+ */
+export const exchangeRateApiOpenResponseSchema = z.object({
+  result: z.literal('success'),
+  provider: z.string().optional(),
+  documentation: z.string().optional(),
+  terms_of_use: z.string().optional(),
+  time_last_update_unix: z
+    .number()
+    .int({ message: 'time_last_update_unix must be an integer Unix epoch' })
+    .positive({ message: 'time_last_update_unix must be positive' }),
+  time_last_update_utc: z.string().min(1).optional(),
+  time_next_update_unix: z.number().int().positive().optional(),
+  time_next_update_utc: z.string().optional(),
+  time_eol_unix: z.number().int().nonnegative().optional(),
+  base_code: z.string().min(1, { message: 'base_code is required' }),
+  rates: z.record(
+    z.string().min(1),
+    z.number().positive({ message: 'FX rate must be positive' }).finite({ message: 'FX rate must be finite' })
+  ),
+});
+
+export type ExchangeRateApiOpenResponse = z.infer<typeof exchangeRateApiOpenResponseSchema>;

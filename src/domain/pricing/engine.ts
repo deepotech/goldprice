@@ -21,6 +21,7 @@ import {
   formatDecimal,
   validateSpotPrice,
   validateUsdSarExchangeRate,
+  validateFxExchangeRate,
   PricingValidationError,
 } from './decimal';
 import {
@@ -57,13 +58,19 @@ export function calculateCaratFrom24K(
 }
 
 /**
- * Core Standalone Gold Pricing Engine
+ * Core Standalone Gold Pricing Engine (Multi-Currency)
  * Validates all inputs and produces institutional-grade, traceable price outputs.
  */
-export function calculateSaudiGoldPrices(input: PricingEngineInput): PricingEngineOutput {
+export function calculateGoldPrices(input: PricingEngineInput): PricingEngineOutput {
+  const targetCurrency = (input.targetCurrency ?? 'SAR').trim().toUpperCase();
+  const displayDecimals = input.displayDecimals ?? DEFAULT_DISPLAY_PRECISION;
+
   // 1. Strict Input Validation
   const validatedSpotUSD = validateSpotPrice(input.spotPriceUSD);
-  const validatedUsdSarRate = validateUsdSarExchangeRate(input.usdToSarRate);
+  const validatedExchangeRate =
+    targetCurrency === 'SAR' && !input.fxMetadata
+      ? validateUsdSarExchangeRate(input.usdToSarRate)
+      : validateFxExchangeRate(input.usdToSarRate, targetCurrency);
 
   if (input.spotPriceCurrency !== 'USD') {
     throw new PricingValidationError(
@@ -102,31 +109,33 @@ export function calculateSaudiGoldPrices(input: PricingEngineInput): PricingEngi
   }
 
   // 2. High-precision Pure Gold (24K) per gram calculation
-  // Formula: Price24K = (SpotPriceUSD * USDToSAR) / 31.1034768
-  const rawOunceSAR = validatedSpotUSD * validatedUsdSarRate;
+  // Formula: Price24K = (SpotPriceUSD * USDToTargetCurrency) / 31.1034768
+  const rawOunceLocal = validatedSpotUSD * validatedExchangeRate;
   const raw24kPerGram = roundHalfUp(
-    rawOunceSAR / TROY_OUNCE_IN_GRAMS,
+    rawOunceLocal / TROY_OUNCE_IN_GRAMS,
     INTERNAL_CALCULATION_PRECISION
   );
 
   // 3. Calculate all supported carats: 24, 22, 21, 18, 14
-  const c24 = calculateCaratFrom24K(raw24kPerGram, 24);
-  const c22 = calculateCaratFrom24K(raw24kPerGram, 22);
-  const c21 = calculateCaratFrom24K(raw24kPerGram, 21);
-  const c18 = calculateCaratFrom24K(raw24kPerGram, 18);
-  const c14 = calculateCaratFrom24K(raw24kPerGram, 14);
+  const c24 = calculateCaratFrom24K(raw24kPerGram, 24, displayDecimals);
+  const c22 = calculateCaratFrom24K(raw24kPerGram, 22, displayDecimals);
+  const c21 = calculateCaratFrom24K(raw24kPerGram, 21, displayDecimals);
+  const c18 = calculateCaratFrom24K(raw24kPerGram, 18, displayDecimals);
+  const c14 = calculateCaratFrom24K(raw24kPerGram, 14, displayDecimals);
 
-  // 4. Troy ounce in SAR
-  const displayOunceSAR = roundHalfUp(rawOunceSAR, DEFAULT_DISPLAY_PRECISION);
+  // 4. Troy ounce in target local currency
+  const displayOunceLocal = roundHalfUp(rawOunceLocal, displayDecimals);
+  const ounceLocalBlock = {
+    raw: roundHalfUp(rawOunceLocal, INTERNAL_CALCULATION_PRECISION),
+    display: displayOunceLocal,
+    displayFormatted: formatDecimal(displayOunceLocal, displayDecimals),
+  };
 
   return {
-    currency: 'SAR',
+    currency: targetCurrency,
     pricePerTroyOunceUSD: validatedSpotUSD,
-    pricePerTroyOunceSAR: {
-      raw: roundHalfUp(rawOunceSAR, INTERNAL_CALCULATION_PRECISION),
-      display: displayOunceSAR,
-      displayFormatted: formatDecimal(displayOunceSAR, DEFAULT_DISPLAY_PRECISION),
-    },
+    pricePerTroyOunceLocal: ounceLocalBlock,
+    pricePerTroyOunceSAR: ounceLocalBlock,
     carats: {
       24: c24,
       22: c22,
@@ -141,7 +150,19 @@ export function calculateSaudiGoldPrices(input: PricingEngineInput): PricingEngi
       sourceTimestamp: input.sourceTimestamp,
       retrievalTimestamp: input.retrievalTimestamp,
       isSimulated: input.isSimulated,
-      usdToSarRate: validatedUsdSarRate,
+      usdToSarRate: validatedExchangeRate,
+      exchangeRate: validatedExchangeRate,
+      ...(input.fxMetadata ? { fxMetadata: input.fxMetadata } : {}),
     },
   };
+}
+
+/**
+ * Core Standalone Saudi Gold Pricing Engine (Backward-compatible SAR wrapper)
+ */
+export function calculateSaudiGoldPrices(input: PricingEngineInput): PricingEngineOutput {
+  return calculateGoldPrices({
+    ...input,
+    targetCurrency: input.targetCurrency ?? 'SAR',
+  });
 }

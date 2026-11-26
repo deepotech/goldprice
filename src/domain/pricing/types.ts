@@ -4,6 +4,7 @@
  */
 
 import { SupportedCarat } from '@/config/countries.config';
+import type { FxRateMetadata } from '@/domain/fx/types';
 
 /**
  * Explicit System Data Freshness States (Phase 2 Specification)
@@ -69,11 +70,14 @@ export interface PricingEngineInput {
   spotPriceUSD: number;
   spotPriceCurrency: 'USD';
   usdToSarRate: number;
+  targetCurrency?: string;
+  displayDecimals?: number;
   sourceProvider: string;
   sourceTimestamp: string;
   retrievalTimestamp: string;
   dataStatus: DataFreshnessStatus;
   isSimulated: boolean;
+  fxMetadata?: FxRateMetadata;
   metadata?: Record<string, unknown>;
 }
 
@@ -94,6 +98,11 @@ export interface CaratCalculationOutput {
 export interface PricingEngineOutput {
   currency: string;
   pricePerTroyOunceUSD: number;
+  pricePerTroyOunceLocal?: {
+    raw: number;
+    display: number;
+    displayFormatted: string;
+  };
   pricePerTroyOunceSAR: {
     raw: number;
     display: number;
@@ -114,6 +123,8 @@ export interface PricingEngineOutput {
     retrievalTimestamp: string;
     isSimulated: boolean;
     usdToSarRate: number;
+    exchangeRate?: number;
+    fxMetadata?: FxRateMetadata;
   };
 }
 

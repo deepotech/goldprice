@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const countryParam = (searchParams.get('country') || 'SA').toUpperCase();
+    const currencyParam = searchParams.get('currency')?.trim().toUpperCase();
     const simulateParam = validateSimulationParam(searchParams.get('simulate'));
 
     const country = getCountryByCode(countryParam);
@@ -19,7 +20,20 @@ export async function GET(request: NextRequest) {
           success: false,
           error: {
             code: 'INVALID_COUNTRY',
-            message: `Unsupported country code '${countryParam}'. Supported codes: SA, AE, KW, EG`,
+            message: `Unsupported country code '${countryParam}'. Supported codes: SA, AE, KW, EG, MA`,
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    if (currencyParam && !/^[A-Z]{3}$/.test(currencyParam)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'INVALID_CURRENCY',
+            message: `Invalid currency code '${currencyParam}'. Expected 3-letter ISO 4217 code.`,
           },
         },
         { status: 400 }
@@ -28,8 +42,11 @@ export async function GET(request: NextRequest) {
 
     const result = await defaultPricingService.getCurrentPrices({
       countryCode: country.code as SupportedCountryCode,
+      currencyCode: currencyParam,
       forceSimulation: simulateParam,
     });
+
+    const fxMeta = result.prices.sourceMetadata.fxMetadata;
 
     return NextResponse.json({
       success: true,
@@ -40,6 +57,10 @@ export async function GET(request: NextRequest) {
         cached: result.cached,
         isFallback: result.isFallback,
         hasAnomalyAlert: Boolean(result.anomalyReport),
+        fxStatus: fxMeta?.fxFreshnessStatus ?? (result.status === 'SIMULATED' ? 'SIMULATED' : 'UNAVAILABLE'),
+        fxProvider: fxMeta?.fxProvider ?? 'NONE',
+        fxCached: fxMeta?.fxCached ?? false,
+        fxConversionMethod: fxMeta?.fxConversionMethod ?? (result.status === 'SIMULATED' ? 'SIMULATED_FIXTURE' : 'UNAVAILABLE'),
       },
     });
   } catch (error: unknown) {

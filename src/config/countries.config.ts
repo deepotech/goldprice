@@ -3,7 +3,7 @@
  * Defines locale, currency, exchange rate, and tax display rules per country.
  */
 
-export type SupportedCountryCode = 'SA' | 'AE' | 'KW' | 'EG';
+export type SupportedCountryCode = 'SA' | 'AE' | 'KW' | 'EG' | 'MA';
 export type SupportedCarat = 24 | 22 | 21 | 18 | 14;
 
 export interface CountryDisplaySettings {
@@ -188,6 +188,41 @@ export const COUNTRIES: Record<SupportedCountryCode, CountryConfig> = {
       disclaimerTextAr: 'الأسعار تعتمد على تحديثات سوق الصاغة المصري.',
     },
     isActive: false, // Inactive in Phase 1
+  },
+
+  MA: {
+    code: 'MA',
+    slug: 'ma',
+    nameAr: 'المملكة المغربية',
+    nameEn: 'Morocco',
+    locale: 'ar-MA',
+    direction: 'rtl',
+    currency: {
+      code: 'MAD',
+      symbolAr: 'د.م',
+      symbolEn: 'MAD',
+      fractionDigits: 2,
+    },
+    exchangeRate: {
+      isPeggedToUSD: false,
+      sourceName: 'بنك المغرب (مرجع FX يومي)',
+    },
+    supportedCarats: [24, 22, 21, 18, 14] as const,
+    vat: {
+      isVatEnabled: true,
+      standardRatePercent: 20.0,
+      qualifyingInvestmentBullionZeroRated: false,
+      minimumPurityForZeroRating: 99.0,
+      indicativeNoticeAr: 'تطبق الضرائب والرسوم المحلية وفق اللوائح المغربية المعمول بها.',
+    },
+    display: {
+      flagEmoji: '🇲🇦',
+      primaryCarat: 18,
+      showPerOunce: true,
+      showBullionDirectly: true,
+      disclaimerTextAr: 'الأسعار المعروضة استرشادية مبنية على السعر العالمي وسعر الصرف اليومي، وتختلف أسعار الصاغة باختلاف المصنعية والضرائب.',
+    },
+    isActive: false, // Inactive in MVP UI; supported for multi-currency BFF verification
   },
 };
 

@@ -13,6 +13,7 @@ import { defaultPricingService } from '@/domain/pricing/pricing-service';
 import { DataFreshnessStatus } from '@/domain/pricing/types';
 import { resolveCurrentEnvironment } from '@/domain/environment/environment-guard';
 import { getSimulatedSaudiPriceState } from '@/domain/pricing/fixtures';
+import type { FxRateMetadata } from '@/domain/fx/types';
 
 export interface CaratDisplayData {
   carat: SupportedCarat;
@@ -42,6 +43,8 @@ export interface MarketPriceDisplayResult {
   sourceProvider: string;
   sourceTimestampISO?: string;
   formattedTimestampAr: string;
+  fxMetadata?: FxRateMetadata;
+  formattedFxTimestampAr?: string;
   noticeAr?: string;
 }
 
@@ -143,6 +146,7 @@ export async function getMarketDisplayPrices(countryCode = 'SA'): Promise<Market
     const output = result.prices;
     const statusInfo = getStatusDisplayInfo(result.status);
 
+    const effectiveRate = output.sourceMetadata.exchangeRate ?? output.sourceMetadata.usdToSarRate;
     const carats = {} as Record<SupportedCarat, CaratDisplayData>;
     for (const carat of country.supportedCarats) {
       const caratKey = carat as SupportedCarat;
@@ -152,7 +156,7 @@ export async function getMarketDisplayPrices(countryCode = 'SA'): Promise<Market
         pricePerGram: item.displayPricePerGram,
         priceFormatted: item.displayPriceFormatted,
         pureGoldEquivalentGrams: carat / 24,
-        rawPriceUSD: (item.displayPricePerGram / (country.exchangeRate.officialPegRateToUSD || 3.75)),
+        rawPriceUSD: item.displayPricePerGram / effectiveRate,
         labelAr: `عيار ${carat}`,
         isPopular: carat === 21,
       };
@@ -169,13 +173,17 @@ export async function getMarketDisplayPrices(countryCode = 'SA'): Promise<Market
       currencyCode: country.currency.code,
       currencySymbolAr: country.currency.symbolAr,
       spotPriceUSD: output.pricePerTroyOunceUSD,
-      usdToSarRate: output.sourceMetadata.usdToSarRate,
+      usdToSarRate: effectiveRate,
       ouncePriceUSD: output.pricePerTroyOunceUSD,
       ouncePriceSAR: output.pricePerTroyOunceSAR.display,
       carats,
       sourceProvider: output.sourceMetadata.sourceProvider,
       sourceTimestampISO: output.sourceMetadata.sourceTimestamp,
       formattedTimestampAr: formatSaudiDateTime(output.sourceMetadata.sourceTimestamp),
+      fxMetadata: output.sourceMetadata.fxMetadata,
+      formattedFxTimestampAr: output.sourceMetadata.fxMetadata
+        ? formatSaudiDateTime(output.sourceMetadata.fxMetadata.fxSourceTimestamp)
+        : undefined,
     };
   } catch (err: unknown) {
     // In PRODUCTION or STAGING, if real data is unavailable, FAIL OPEN TO UNAVAILABLE (never invent prices)

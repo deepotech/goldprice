@@ -665,3 +665,65 @@
 
 ### 4. القرار النهائي للمرحلة 5.3.2:
 - **القرار:** **`PHASE 5.3.2 PASSED`** (تحقق Staging مكتمل بنجاح؛ لا يُعد تفويضاً بالإطلاق الإنتاجي أو تفعيل التخزين التاريخي الدائم قبل استلام التأكيد الكتابي من `gold-api.com`).
+
+
+---
+
+## [2026-11-26] — المرحلة 5.3.3: اكتمال تكامل مزود أسعار الصرف متعدد العملات (PHASE 5.3.3: Multi-Currency FX Provider Integration)
+
+### 1. الإجراءات المنجزة:
+
+#### أ. تدقيق ما قبل التنفيذ (Preflight Audit)
+- قراءة: `IMPLEMENTATION_PLAN.md`، `PROGRESS_LOG.md`، `docs/PHASE_5_3_2_LIVE_STAGING_VERIFICATION.md`، `docs/PHASE_5_3_0_3_FINAL_FREE_SOURCE_VERIFICATION.md`، `docs/PHASE_5_3_0_4_FINAL_COST_OPTIMIZATION_REPORT.md`، `docs/PHASE_5_3_0_5_PROVIDER_LICENSING_CONFIRMATION.md`.
+- تأكيد الخط الأساسي: 295/295 اختباراً ناجحاً عند `8c95f5f`، شجرة عمل نظيفة على `master`.
+- **تحقيق تناقض PHASE 5.3.2:** اقتباس مباشر `3522.5 USD` في `11:25:16Z` مقابل اقتباس BFF `3524.699951 USD` في `11:25:46Z` → **تحرك سعر الذهب في السوق خلال 30 ثانية بين طلبين مستقلين** — ليس خطأً برمجياً.
+- تأكيد: SAR تستخدم سعر الربط `3.75` من `countries.config.ts` كقيمة مرجعية (مع الحصول على السعر الحي من المزود أيضاً).
+
+#### ب. الملفات الجديدة المنشأة
+- `src/providers/fx-types.ts` — واجهات `IFxProvider`، `NormalizedFxRates`، `FxRatesFetchResult`، `FxAttributionInfo`
+- `src/providers/exchangerate-api.provider.ts` — مزود FX الأساسي (Open Access، بلا مفتاح، Zod)
+- `src/providers/frankfurter.provider.ts` — كعب معطّل (`isConfigured=false`، `UNVERIFIED_DISABLED`)
+- `src/domain/fx/types.ts` — `FxRateMetadata`، `FxRateResolution`، `GetFxRateOptions`، `FxConversionMethod`
+- `src/domain/fx/currency-coverage.ts` — `ARAB_MARKET_CURRENCIES` (21 عملة)، `evaluateArabCurrencyCoverage()`
+- `src/domain/fx/fx-service.ts` — `FxService` مع كاش مركزي وتجميع طلبات متزامنة وبديل stale
+- `tests/phase5_3_3_fx_provider_integration.test.ts` — 23 اختباراً (جميعها ناجحة)
+
+#### ج. الملفات المعدّلة
+- `src/providers/schemas.ts` — أضيف `exchangeRateApiOpenResponseSchema`
+- `src/config/countries.config.ts` — أضيفت `'MA'` إلى `SupportedCountryCode`؛ تكوين المغرب (MAD، غير نشط)
+- `src/domain/pricing/decimal.ts` — أضيف `validateFxExchangeRate()` للعملات غير SAR
+- `src/domain/pricing/types.ts` — أضيف `targetCurrency?`، `displayDecimals?`، `fxMetadata?`
+- `src/domain/pricing/engine.ts` — أضيف `calculateGoldPrices()` متعدد العملات؛ `calculateSaudiGoldPrices()` يفوّض إليه (متوافق مع الإصدار السابق)
+- `src/domain/pricing/pricing-service.ts` — أضيف دعم `currencyCode?`، `allowPegFallback?`، `fxService?`؛ جلب سعر FX عبر `fxService.getRate()`
+- `src/domain/validation/data-validator.ts` — توسيع التحقق من سعر الصرف للعملات غير SAR
+- `src/app/api/prices/current/route.ts` — أضيف معامل `currency`؛ توسيع `meta` بـ `fxStatus`، `fxProvider`، `fxCached`، `fxConversionMethod`
+- `src/app/api/providers/health/route.ts` — أضيف مصفوفة `fxProviders`
+- `src/lib/services/price-display.service.ts` — أضيف `fxMetadata?`، `formattedFxTimestampAr?`
+- `src/components/layout/Footer.tsx` — أضيف رابط الإسناد الإلزامي `Rates By Exchange Rate API`
+- `src/app/sa/page.tsx` — أضيف رابط إسناد FX وعرض بيانات FX الديناميكية
+- `tests/phase5_3_1_gold_api_com_integration.test.ts` — إصلاح الاختبار 15 بحقن `FxService` وهمي
+
+### 2. الاختبارات وبوابات الجودة:
+- `npm test`: **23/23 ملفاً — 318/318 اختباراً ناجحاً** (`Exit 0`)
+- `npm run typecheck`: **نجاح (`Exit 0`)**
+- `npm run lint`: **نجاح (`Exit 0`)**
+- `npx prisma validate`: **المخطط صالح**
+- `npm run build`: **نجاح (`Exit 0` — 21 مساراً)**
+
+### 3. التحقق الحي في Staging:
+- **مسبار FX:** `GET https://open.er-api.com/v6/latest/USD` → HTTP 200، `result: 'success'`، 161 عملة، جميع العملات العربية الـ 21 صالحة.
+- **سعر الذهب لحظة التحقق:** `3572.399902 USD/oz`
+- **نتائج BFF المحلي (`127.0.0.1:3099`, `APP_ENV=staging`):**
+  - SA (SAR): HTTP 200، `carats24=421.56`، `match24k: true`، `match21k: true`
+  - MA (MAD): HTTP 200، `carats24=1151.14`، `match24k: true`، `match21k: true`
+  - AE (AED): HTTP 200، `carats24=421.81`، `match24k: true`، `match21k: true`
+  - EG (EGP): HTTP 200، `carats24=6228.13`، `match24k: true`، `match21k: true`
+- **التحقق من الإسناد:** `/sa` HTTP 200، `hasAttributionText: true`، `hasAttributionUrl: true`
+- **التحقق من قاعدة البيانات:** `snapshotsBefore=0, historyBefore=0` → `snapshotsAfter=0, historyAfter=0` (**صفر كتابات دائمة في PostgreSQL**)
+- **حالة FX:** `STALE` (وقت المصدر `2026-11-25T00:02:31Z` أقدم من 26 ساعة) — سلوك صحيح ومتوقع.
+
+### 4. الوثيقة المنشأة:
+- `docs/PHASE_5_3_3_FX_PROVIDER_INTEGRATION.md`
+
+### 5. القرار النهائي للمرحلة 5.3.3:
+- **القرار:** **`PHASE 5.3.3 PASSED`** (تكامل FX مكتمل ومختبر ومتحقق في Staging؛ لا نشر في بيئة الإنتاج — لا دفع إلى GitHub — لا تخزين دائم لبيانات FX).

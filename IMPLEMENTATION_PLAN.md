@@ -27,6 +27,9 @@
 [X] PHASE 5.3.0.3: Final Verification of Free Gold and FX Sources (تأكيد فصل رخصة MIT عن بيانات البنوك، استبعاد FRED/Alpha Vantage، وحسابات Metals-API Bronze)
 [X] PHASE 5.3.0.4: Final Cost Optimization & Free Gold Alternatives (أرخص خيار قانوني تحت $20/mo: Metals-API Copper $19.99/mo أو MetalpriceAPI Basic $144/yr + FX مجاني)
 [X] PHASE 5.3.0.5: Provider Written Licensing Confirmation (قرار: NO-GO حتى استلام التأكيدات الكتابية — إعداد 3 مسودات مراسلة رسمية)
+[X] PHASE 5.3.1: gold-api.com Provider Integration (GoldApiComProvider مع محاكاة 100% — 295/295 اختباراً)
+[X] PHASE 5.3.2: Live Staging Verification — gold-api.com (تحقق حي مضبوط — 0 كتابات دائمة في PostgreSQL)
+[X] PHASE 5.3.3: Multi-Currency FX Provider Integration (ExchangeRate-API Open Access — 21 عملة عربية — 318/318 اختباراً — 0 كتابات دائمة)
 [ ] PHASE 6: Production Infrastructure & Real Services Verification (PostgreSQL & Redis Live)
 [ ] PHASE 7: Advanced SEO & Content Expansion
 [ ] PHASE 8: Production Deployment, Monitoring & Alerting
@@ -50,3 +53,4 @@
 | **PHASE 5.2 (تكامل بيئة التجريب)** | معمارية عزل بيئة Staging، فضاء تسمية الكاش `staging:`، وحراس منع المحاكاة، والتحقق الآمن من خط الاستيعاب. | **مكتمل معمارياً واختبارياً** (232 اختباراً ناجحاً / PHASE 5.2 BLOCKED لغياب الخدمات الخارجية) |
 | **PHASE 5.3.1 (تكامل gold-api.com)** | دمج `gold-api.com` كمزود أساسي عبر `GoldApiComProvider`، متغير `GOLD_API_COM_API_KEY`، وبوابة منع التخزين الدائم في PostgreSQL حتى التأكيد الكتابي. | **مكتمل تقنياً ومختبر بالمحاكاة** (295/295 اختباراً، 0 طلبات حية، بانتظار التأكيد الكتابي للتخزين التاريخي) |
 | **PHASE 5.3.2 (التحقق الحي في Staging)** | تحقق حي مضبوط (طلبان حيان فقط) ضد `api.gold-api.com/price/XAU` و BFF المحلي (`200 OK`, `LIVE`) مع تأكيد `0` كتابات دائمة في PostgreSQL. | **مكتمل ومجتاز في Staging** (295/295 اختباراً؛ بانتظار التأكيد الكتابي للترخيص قبل الإنتاج) |
+| **PHASE 5.3.3 (تكامل FX متعدد العملات)** | دمج ExchangeRate-API Open Access كمزود أسعار الصرف الأساسي (بلا مفتاح API)، تغطية 21 عملة عربية، `FxService` بكاش مركزي وتجميع الطلبات المتزامنة، تمديد محرك التسعير للعملات المتعددة، إضافة تعزيز الإسناد الإلزامي، Frankfurter معطّل (ترخيص غير محقق). | **مكتمل ومجتاز في Staging** (318/318 اختباراً — 23 ملف اختبار — 0 كتابات دائمة في PostgreSQL) |

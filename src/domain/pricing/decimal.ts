@@ -114,6 +114,18 @@ export function validateUsdSarExchangeRate(rate: unknown): number {
 }
 
 /**
+ * Validates any USD-to-target-currency FX rate as a positive finite number.
+ */
+export function validateFxExchangeRate(rate: unknown, currencyCode: string = 'FX'): number {
+  return validatePositiveFiniteNumber(
+    rate,
+    `exchangeRate(${currencyCode})`,
+    Number.EPSILON,
+    1_000_000_000
+  );
+}
+
+/**
  * Validates that a carat is one of the supported regional carats.
  */
 export function validateSupportedCarat(carat: unknown): SupportedCarat {

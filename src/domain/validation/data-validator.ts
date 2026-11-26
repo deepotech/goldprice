@@ -75,7 +75,7 @@ export interface ProviderDiscrepancyResult {
 export function validateCandidateTick(
   candidate: CandidateTick,
   lastKnown?: LastKnownValidTick,
-  options?: { maxAgeSeconds?: number; maxFutureSkewSeconds?: number }
+  options?: { maxAgeSeconds?: number; maxFutureSkewSeconds?: number; targetCurrency?: string }
 ): ValidationResult {
   const maxAge = options?.maxAgeSeconds ?? 1800; // 30 minutes
   const maxFutureSkew = options?.maxFutureSkewSeconds ?? 60; // 60s tolerance for server clock drift
@@ -117,17 +117,21 @@ export function validateCandidateTick(
 
   // 3. Validate Exchange Rate
   const rate = candidate.usdToSarRate;
+  const targetCurrency = (options?.targetCurrency ?? 'SAR').trim().toUpperCase();
+  const isDefaultSarCheck = targetCurrency === 'SAR' && !options?.targetCurrency;
   if (
     typeof rate !== 'number' ||
     Number.isNaN(rate) ||
     !Number.isFinite(rate) ||
-    rate < MIN_PLAUSIBLE_USD_SAR_RATE ||
-    rate > MAX_PLAUSIBLE_USD_SAR_RATE
+    rate <= 0 ||
+    (isDefaultSarCheck && (rate < MIN_PLAUSIBLE_USD_SAR_RATE || rate > MAX_PLAUSIBLE_USD_SAR_RATE))
   ) {
     return {
       isValid: false,
       code: 'INVALID_EXCHANGE_RATE',
-      errorMessage: `Exchange rate ${String(rate)} is outside valid corridor [${MIN_PLAUSIBLE_USD_SAR_RATE}, ${MAX_PLAUSIBLE_USD_SAR_RATE}]`,
+      errorMessage: isDefaultSarCheck
+        ? `Exchange rate ${String(rate)} is outside valid corridor [${MIN_PLAUSIBLE_USD_SAR_RATE}, ${MAX_PLAUSIBLE_USD_SAR_RATE}]`
+        : `Exchange rate ${String(rate)} must be a positive finite number for ${targetCurrency}`,
     };
   }
 

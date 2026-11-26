@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GoldApiComProvider } from '@/providers/gold-api-com.provider';
 import { GoldAPIProvider } from '@/providers/gold-api.provider';
 import { MetalsAPIProvider } from '@/providers/metals-api.provider';
+import { ExchangeRateApiProvider } from '@/providers/exchangerate-api.provider';
+import { FrankfurterFxProvider } from '@/providers/frankfurter.provider';
 import { getProviderHealthRepository } from '@/domain/monitoring/provider-health-factory';
 import {
   resolveCurrentEnvironment,
@@ -20,12 +22,17 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
     const goldApiCom = new GoldApiComProvider();
     const goldApi = new GoldAPIProvider();
     const metalsApi = new MetalsAPIProvider();
+    const exchangeRateApi = new ExchangeRateApiProvider();
+    const frankfurter = new FrankfurterFxProvider();
 
-    const [goldApiComHealth, goldHealth, metalsHealth] = await Promise.all([
-      goldApiCom.checkHealth(),
-      goldApi.checkHealth(),
-      metalsApi.checkHealth(),
-    ]);
+    const [goldApiComHealth, goldHealth, metalsHealth, exchangeRateHealth, frankfurterHealth] =
+      await Promise.all([
+        goldApiCom.checkHealth(),
+        goldApi.checkHealth(),
+        metalsApi.checkHealth(),
+        exchangeRateApi.checkHealth(),
+        frankfurter.checkHealth(),
+      ]);
 
     const environment = resolveCurrentEnvironment();
     const healthRepo = getProviderHealthRepository();
@@ -56,6 +63,17 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
       timestamp: new Date().toISOString(),
       environment,
       providers: [goldApiComHealth, goldHealth, metalsHealth].map((h) => ({
+        providerName: h.providerName,
+        isConfigured: h.isConfigured,
+        isAvailable: h.isAvailable,
+        healthState: h.healthState,
+        lastCheckedAt: h.lastCheckedAt,
+        lastSuccessfulSync: h.lastSuccessfulSync,
+        consecutiveFailures: h.consecutiveFailures,
+        lastLatencyMs: h.lastLatencyMs,
+        status: h.healthState,
+      })),
+      fxProviders: [exchangeRateHealth, frankfurterHealth].map((h) => ({
         providerName: h.providerName,
         isConfigured: h.isConfigured,
         isAvailable: h.isAvailable,

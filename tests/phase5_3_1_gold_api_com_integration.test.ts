@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GoldApiComProvider, redactProviderSecret } from '@/providers/gold-api-com.provider';
+import { ExchangeRateApiProvider } from '@/providers/exchangerate-api.provider';
+import { FxService } from '@/domain/fx/fx-service';
 import { PricingService } from '@/domain/pricing/pricing-service';
 import { LivePriceIngestionService } from '@/domain/ingestion/live-price-ingestion.service';
 import { InMemoryCacheAdapter } from '@/lib/cache/in-memory-cache';
@@ -412,6 +414,21 @@ describe('PHASE 5.3.1 — gold-api.com Primary Provider Integration (Mocked HTTP
     const saveSnapshotSpy = vi.spyOn(snapshotRepo, 'saveSnapshot');
     const saveHistorySpy = vi.spyOn(historyRepo, 'saveRecord');
 
+    const mockFxFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        result: 'success',
+        base_code: 'USD',
+        time_last_update_unix: Math.floor(Date.now() / 1000) - 60,
+        rates: { SAR: 3.75 },
+      }),
+    });
+    const fxService = new FxService({
+      provider: new ExchangeRateApiProvider({ fetchFn: mockFxFetch as any }),
+      cacheAdapter: cache,
+    });
+
     const pricingService = new PricingService({
       primaryProvider: provider,
       cacheAdapter: cache,
@@ -419,6 +436,7 @@ describe('PHASE 5.3.1 — gold-api.com Primary Provider Integration (Mocked HTTP
       historyRepository: historyRepo,
       anomalyRepository: anomalyRepo,
       providerHealthRepository: healthRepo,
+      fxService,
     });
 
     const priceRes = await pricingService.getCurrentPrices({ countryCode: 'SA' });

@@ -271,11 +271,27 @@ export default async function SaudiArabiaHomePage() {
               </div>
 
               <div className="pt-4 sm:pt-0 sm:px-4">
-                <span className="text-xs text-gray-500 block">سعر الصرف الرسمي</span>
-                <span className="text-xl font-bold font-mono text-navy-900 mt-1 block">
-                  1 USD = {marketData.usdToSarRate.toFixed(2)} ريال
+                <span className="text-xs text-gray-500 block">
+                  {marketData.fxMetadata?.fxConversionMethod === 'PROVIDER_OBSERVED'
+                    ? 'سعر الصرف اليومي (FX)'
+                    : 'سعر الصرف المرجعي'}
                 </span>
-                <span className="text-[11px] text-gray-400 block mt-0.5">ربط ثابت — مؤسسة النقد العربي السعودي</span>
+                <span className="text-xl font-bold font-mono text-navy-900 mt-1 block">
+                  1 USD = {marketData.usdToSarRate.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')} {marketData.currencyCode}
+                </span>
+                <span className="text-[11px] text-gray-400 block mt-0.5">
+                  {marketData.fxMetadata
+                    ? `المصدر: ${marketData.fxMetadata.fxProvider} • تحديث FX: ${marketData.formattedFxTimestampAr ?? 'غير محدد'}`
+                    : 'سعر صرف مرجعي يومي — غير فوري'}
+                </span>
+                <a
+                  href="https://www.exchangerate-api.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] text-navy-700 hover:text-gold-600 underline underline-offset-2 inline-block mt-1"
+                >
+                  Rates By Exchange Rate API
+                </a>
               </div>
 
               <div className="pt-4 sm:pt-0 sm:pr-4">

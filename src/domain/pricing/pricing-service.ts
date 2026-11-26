@@ -13,8 +13,10 @@ import { IGoldPriceProvider, ProviderFetchResult } from '@/providers/types';
 import { validateCandidateTick, LastKnownValidTick } from '@/domain/validation/data-validator';
 import { defaultAnomalyDetector, AnomalyReport } from '@/domain/anomaly/anomaly-detector';
 import { deriveDataFreshnessStatus } from '@/domain/status/data-status-manager';
-import { calculateSaudiGoldPrices } from './engine';
+import { calculateGoldPrices, calculateSaudiGoldPrices } from './engine';
 import { PricingEngineOutput, DataFreshnessStatus } from './types';
+import { FxService, defaultFxService } from '@/domain/fx/fx-service';
+import { getArabCurrencySpec } from '@/domain/fx/currency-coverage';
 import { IPriceHistoryRepository } from '@/domain/history/types';
 import { getPriceHistoryRepository } from '@/domain/history/history-repository-factory';
 import { IPriceSnapshotRepository } from '@/domain/snapshot/types';
@@ -33,9 +35,11 @@ import { SIMULATED_SPOT_FIXTURE_USD, SIMULATED_SAR_EXCHANGE_FIXTURE } from './fi
 
 export interface GetPricesOptions {
   countryCode?: SupportedCountryCode;
+  currencyCode?: string;
   forceSimulation?: boolean;
   bypassCache?: boolean;
   environment?: DataEnvironment;
+  allowPegFallback?: boolean;
 }
 
 export interface PricingServiceResult {
@@ -55,6 +59,7 @@ export class PricingService {
   private snapshotRepo: IPriceSnapshotRepository;
   private anomalyRepo: IAnomalyAuditRepository;
   private healthRepo: IProviderHealthRepository;
+  private fxService: FxService;
   private lastKnownValidTick?: LastKnownValidTick;
 
   constructor(options?: {
@@ -65,6 +70,7 @@ export class PricingService {
     snapshotRepository?: IPriceSnapshotRepository;
     anomalyRepository?: IAnomalyAuditRepository;
     providerHealthRepository?: IProviderHealthRepository;
+    fxService?: FxService;
   }) {
     this.primaryProvider = options?.primaryProvider ?? new GoldApiComProvider();
     this.backupProvider = options?.backupProvider ?? new MetalsAPIProvider();
@@ -73,6 +79,7 @@ export class PricingService {
     this.snapshotRepo = options?.snapshotRepository ?? getPriceSnapshotRepository();
     this.anomalyRepo = options?.anomalyRepository ?? getAnomalyAuditRepository();
     this.healthRepo = options?.providerHealthRepository ?? getProviderHealthRepository();
+    this.fxService = options?.fxService ?? defaultFxService;
   }
 
   /**
@@ -81,6 +88,7 @@ export class PricingService {
   async getCurrentPrices(options?: GetPricesOptions): Promise<PricingServiceResult> {
     const countryCode = options?.countryCode ?? 'SA';
     const country = COUNTRIES[countryCode] ?? COUNTRIES.SA;
+    const targetCurrency = (options?.currencyCode ?? country.currency.code).trim().toUpperCase();
     const isSimulated = options?.forceSimulation ?? false;
     assertSimulationAllowed(isSimulated);
     const resolvedEnv = resolveCurrentEnvironment();
@@ -112,7 +120,11 @@ export class PricingService {
     }
 
     // 2. Check Cache with Environment Isolation
-    const cacheKey = buildIsolatedCacheKey(environment, `gold:prices:${countryCode.toLowerCase()}`);
+    const cacheSuffix =
+      targetCurrency === country.currency.code
+        ? `gold:prices:${countryCode.toLowerCase()}`
+        : `gold:prices:${countryCode.toLowerCase()}:${targetCurrency.toLowerCase()}`;
+    const cacheKey = buildIsolatedCacheKey(environment, cacheSuffix);
     if (!options?.bypassCache) {
       const cached = await this.cache.get<PricingEngineOutput>(cacheKey);
       if (cached) {
@@ -196,8 +208,31 @@ export class PricingService {
       );
     }
 
-    // 5. Data Validation Layer
-    const rateToUSD = country.exchangeRate.officialPegRateToUSD ?? 3.75;
+    // 5. Resolve FX Rate & Validate Tick
+    const pegFallback =
+      country.currency.code === targetCurrency &&
+      country.exchangeRate.isPeggedToUSD &&
+      country.exchangeRate.officialPegRateToUSD
+        ? {
+            rate: country.exchangeRate.officialPegRateToUSD,
+            sourceName: country.exchangeRate.sourceName,
+          }
+        : undefined;
+
+    const fxResolution = await this.fxService.getRate(targetCurrency, {
+      environment,
+      bypassCache: options?.bypassCache,
+      allowPegFallback: options?.allowPegFallback ?? false,
+      pegFallback,
+    });
+
+    if (!fxResolution.success || fxResolution.rate === undefined) {
+      throw new Error(
+        `PRICE_DATA_UNAVAILABLE: FX rate unavailable for ${targetCurrency} (${fxResolution.error || fxResolution.errorCode})`
+      );
+    }
+
+    const rateToUSD = fxResolution.rate;
     const validation = validateCandidateTick(
       {
         spotPriceUSD: fetchResult.spotPriceUSD,
@@ -207,7 +242,8 @@ export class PricingService {
         usdToSarRate: rateToUSD,
         providerName: fetchResult.providerName,
       },
-      this.lastKnownValidTick
+      this.lastKnownValidTick,
+      { targetCurrency }
     );
 
     if (!validation.isValid) {
@@ -273,16 +309,25 @@ export class PricingService {
       sourceTimestamp: validation.sourceTimestampISO,
     });
 
-    // 8. Calculate Prices via Pricing Engine
-    const calculatedPrices = calculateSaudiGoldPrices({
+    // 8. Calculate Prices via Multi-Currency Pricing Engine
+    const currencySpec = getArabCurrencySpec(targetCurrency);
+    const displayDecimals =
+      country.currency.code === targetCurrency
+        ? country.currency.fractionDigits
+        : (currencySpec?.displayDecimals ?? 2);
+
+    const calculatedPrices = calculateGoldPrices({
       spotPriceUSD: validation.validatedSpotUSD!,
       spotPriceCurrency: 'USD',
       usdToSarRate: rateToUSD,
+      targetCurrency,
+      displayDecimals,
       sourceProvider: fetchResult.providerName,
       sourceTimestamp: validation.sourceTimestampISO!,
       retrievalTimestamp: validation.retrievalTimestampISO!,
       dataStatus: freshnessStatus,
       isSimulated: false,
+      fxMetadata: fxResolution.metadata,
     });
 
     // 9. Update Cache (TTL = 60 seconds)
@@ -298,9 +343,11 @@ export class PricingService {
 
     // 11. Persist Price Snapshot & History (Gated by provider historical storage licensing)
     const activeProvider = isFallback ? this.backupProvider : this.primaryProvider;
+    const fxAllowsPermanentStorage = Boolean(fxResolution.metadata?.fxAllowsPermanentStorage);
     const allowsPermanentStorage =
       activeProvider.allowsPermanentStorage !== false &&
-      fetchResult.providerName !== 'gold-api.com';
+      fetchResult.providerName !== 'gold-api.com' &&
+      fxAllowsPermanentStorage;
 
     if (allowsPermanentStorage) {
       try {

@@ -117,9 +117,19 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="border-t border-navy-800 mt-10 pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
           <p>© {currentYear} منصة أسعار الذهب. جميع الحقوق محفوظة للمملكة العربية السعودية.</p>
-          <p className="text-[11px] text-slate-400">
-            الأسعار المعروضة للأغراض الإرشادية والمعلوماتية وليست عروض بيع أو شراء ملزمة.
-          </p>
+          <div className="flex flex-col sm:flex-row items-center gap-3 text-[11px] text-slate-400">
+            <p>
+              الأسعار المعروضة استرشادية مبنية على السعر العالمي الفوري وسعر الصرف اليومي، وقد تختلف عن أسعار محلات التجزئة.
+            </p>
+            <a
+              href="https://www.exchangerate-api.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gold-400 hover:text-gold-300 underline underline-offset-2 whitespace-nowrap"
+            >
+              Rates By Exchange Rate API
+            </a>
+          </div>
         </div>
       </div>
     </footer>
