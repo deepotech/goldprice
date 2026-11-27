@@ -295,4 +295,77 @@ export class RedisCacheAdapter implements ISharedCacheAdapter {
     this.inFlightRequests.set(key, promise as Promise<unknown>);
     return promise;
   }
+
+  /**
+   * Atomically increments a counter within a fixed window (for distributed rate limiting).
+   * Returns null if Redis is unavailable so callers can degrade gracefully.
+   */
+  async incrementWithWindow(
+    key: string,
+    windowSeconds: number
+  ): Promise<{ count: number; ttlSeconds: number } | null> {
+    const client = await this.getClient();
+    if (!client) return null;
+
+    const luaScript = `
+      local current = redis.call("INCR", KEYS[1])
+      if current == 1 then
+        redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
+      end
+      local ttl = redis.call("TTL", KEYS[1])
+      return { current, ttl }
+    `;
+
+    try {
+      const result = (await client.eval(luaScript, 1, key, String(windowSeconds))) as [number, number];
+      const count = Number(result?.[0] ?? 1);
+      const ttl = Number(result?.[1] ?? windowSeconds);
+      return {
+        count,
+        ttlSeconds: ttl > 0 ? ttl : windowSeconds,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Acquires an ownership-tagged distributed lock using SET NX EX.
+   * Returns true if acquired, false if held by another owner or Redis is unavailable.
+   */
+  async acquireLock(key: string, ownerToken: string, ttlSeconds: number): Promise<boolean> {
+    const client = await this.getClient();
+    if (!client) return false;
+
+    try {
+      const result = await client.set(key, ownerToken, 'EX', ttlSeconds, 'NX');
+      return result === 'OK';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Releases a distributed lock ONLY if the stored value matches ownerToken.
+   * Uses atomic Lua compare-and-delete so one execution cannot release another's lock.
+   */
+  async releaseLock(key: string, ownerToken: string): Promise<boolean> {
+    const client = await this.getClient();
+    if (!client) return false;
+
+    const luaScript = `
+      if redis.call("GET", KEYS[1]) == ARGV[1] then
+        return redis.call("DEL", KEYS[1])
+      else
+        return 0
+      end
+    `;
+
+    try {
+      const deleted = await client.eval(luaScript, 1, key, ownerToken);
+      return Number(deleted) === 1;
+    } catch {
+      return false;
+    }
+  }
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import './globals.css';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
@@ -28,11 +29,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Opt into dynamic SSR per request so Next.js attaches the middleware CSP nonce
+  // to inline hydration scripts across all HTML routes (avoiding static-nonce mismatch).
+  const reqHeaders = await headers();
+  const nonce = reqHeaders.get('x-nonce') ?? undefined;
+  void nonce;
+
   return (
     <html lang="ar" dir="rtl">
       <head>

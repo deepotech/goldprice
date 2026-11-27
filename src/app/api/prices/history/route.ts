@@ -6,9 +6,18 @@ import {
   validateSimulationParam,
   SimulationBlockedInProductionError,
 } from '@/domain/environment/environment-guard';
+import {
+  enforceApiRateLimit,
+  getHistoryPriceRateLimitConfig,
+} from '@/lib/security/rate-limiter';
 
 export async function GET(request: NextRequest) {
   try {
+    const rateLimit = await enforceApiRateLimit(request, getHistoryPriceRateLimitConfig());
+    if (rateLimit.response) {
+      return rateLimit.response;
+    }
+
     const { searchParams } = new URL(request.url);
     const countryParam = (searchParams.get('country') || 'SA').toUpperCase();
     const caratParam = searchParams.get('carat');
@@ -105,7 +114,7 @@ export async function GET(request: NextRequest) {
         environment,
         isSimulatedDataSet: simulateParam,
       },
-    });
+    }, { headers: rateLimit.headers });
   } catch (error: unknown) {
     if (error instanceof SimulationBlockedInProductionError) {
       return NextResponse.json(

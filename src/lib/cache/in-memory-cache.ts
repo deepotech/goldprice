@@ -133,6 +133,80 @@ export class InMemoryCacheAdapter implements ISharedCacheAdapter {
   get size(): number {
     return this.store.size;
   }
+
+  /**
+   * Fixed-window atomic counter for local development & tests.
+   * Enforces a bounded maxKeys limit (default 5000) to prevent unbounded memory growth.
+   */
+  async incrementWithWindow(
+    key: string,
+    windowSeconds: number,
+    maxKeys: number = 5000
+  ): Promise<{ count: number; ttlSeconds: number }> {
+    const now = Date.now();
+    const existing = this.store.get(key) as CacheEntry<number> | undefined;
+    if (!existing || now > existing.expiresAt) {
+      if (this.store.size >= maxKeys) {
+        for (const [k, v] of this.store.entries()) {
+          if (now > v.expiresAt) {
+            this.store.delete(k);
+          }
+          if (this.store.size < maxKeys) break;
+        }
+        if (this.store.size >= maxKeys) {
+          const oldestKey = this.store.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.store.delete(oldestKey);
+          }
+        }
+      }
+
+      const expiresAt = now + windowSeconds * 1000;
+      this.store.set(key, {
+        value: 1,
+        storedAt: now,
+        expiresAt,
+        ttlSeconds: windowSeconds,
+        hits: 0,
+      });
+      return { count: 1, ttlSeconds: windowSeconds };
+    }
+
+    const nextCount = existing.value + 1;
+    existing.value = nextCount;
+    const remainingSec = Math.max(1, Math.ceil((existing.expiresAt - now) / 1000));
+    return { count: nextCount, ttlSeconds: remainingSec };
+  }
+
+  /**
+   * Ownership-tagged lock for local development & tests.
+   */
+  async acquireLock(key: string, ownerToken: string, ttlSeconds: number): Promise<boolean> {
+    const now = Date.now();
+    const existing = this.store.get(key) as CacheEntry<string> | undefined;
+    if (existing && now <= existing.expiresAt) {
+      return false;
+    }
+    this.store.set(key, {
+      value: ownerToken,
+      storedAt: now,
+      expiresAt: now + ttlSeconds * 1000,
+      ttlSeconds,
+      hits: 0,
+    });
+    return true;
+  }
+
+  /**
+   * Ownership-aware lock release: only deletes if ownerToken matches.
+   */
+  async releaseLock(key: string, ownerToken: string): Promise<boolean> {
+    const existing = this.store.get(key) as CacheEntry<string> | undefined;
+    if (!existing || existing.value !== ownerToken) {
+      return false;
+    }
+    return this.store.delete(key);
+  }
 }
 
 // Global singleton for process scope

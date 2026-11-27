@@ -10,9 +10,18 @@ import {
   validateSimulationParam,
   SimulationBlockedInProductionError,
 } from '@/domain/environment/environment-guard';
+import {
+  enforceApiRateLimit,
+  getPublicPriceRateLimitConfig,
+} from '@/lib/security/rate-limiter';
 
 export async function GET(request: NextRequest) {
   try {
+    const rateLimit = await enforceApiRateLimit(request, getPublicPriceRateLimitConfig());
+    if (rateLimit.response) {
+      return rateLimit.response;
+    }
+
     const { searchParams } = new URL(request.url);
     const countryParam = (searchParams.get('country') || 'SA').toUpperCase();
     const simulateParam = validateSimulationParam(searchParams.get('simulate'));
@@ -67,7 +76,7 @@ export async function GET(request: NextRequest) {
           : null,
         serverTimeUTC: new Date().toISOString(),
       },
-    });
+    }, { headers: rateLimit.headers });
   } catch (error: unknown) {
     if (error instanceof SimulationBlockedInProductionError) {
       return NextResponse.json(

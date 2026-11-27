@@ -1,0 +1,53 @@
+name: CI Quality & Security Gates
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+    branches:
+      - master
+      - main
+
+jobs:
+  verify:
+    name: Validate, Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_ENV: test
+      APP_ENV: test
+      CACHE_DRIVER: memory
+      DATABASE_URL: postgresql://ci_user:ci_pass@localhost:5432/ci_placeholder?schema=public
+      DIRECT_URL: postgresql://ci_user:ci_pass@localhost:5432/ci_placeholder?schema=public
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Run offline-safe unit & mock integration tests
+        run: npx vitest run --exclude "**/phase5_2_3*" --exclude "**/phase5_2_4*" --exclude "**/phase5_2_5*"
+
+      - name: Production build
+        env:
+          NODE_ENV: production
+        run: npm run build
